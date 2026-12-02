@@ -1,6 +1,10 @@
 name: Publish jobs to Pages
 on:
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      REMOTIVE_INDIA_EXPORT_URL:
+        required: true
   push:
     branches: [main]
     paths: ['site/**', 'website/url.txt', 'scripts/collect_india.py', '.github/workflows/pages.yml']
