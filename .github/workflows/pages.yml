@@ -19,17 +19,12 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare listings for publication
+      - name: Collect live India jobs
         env:
           REMOTIVE_INDIA_EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
         shell: bash
         run: |
-          if [[ -n "$REMOTIVE_INDIA_EXPORT_URL" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            python3 scripts/collect_india.py
-          else
-            echo "::warning::No export URL configured. Publishing the checked-in snapshot."
-            echo "Published data source: checked-in snapshot. No live collection." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 scripts/collect_india.py
           python3 - <<'PY'
           import json
           import os
