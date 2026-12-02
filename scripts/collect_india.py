@@ -3,27 +3,33 @@ import json
 import os
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import Request, urlopen
 
 
-SELECTED_SKILLS = {
-    "communication", "data analysis", "python", "sql",
-    "problem-solving", "negotiation", "microsoft office", "salesforce",
-    "excel", "analytical", "aws", "ai",
-    "attention to detail", "agile", "azure", "automation",
-    "accounting", "apis", "analytics", "autocad",
-    "agile methodologies", "administrative support", "accounts receivable", "a/b testing",
-    "azure devops", "angular", "active directory", "auditing",
-    "ansible", "accounts payable", "analytical thinking", "api integration",
-    "adobe creative suite", "api design", "automated testing", "application security",
-    "adaptability", "api testing", "audit", "ai/ml",
-    "apex", "asana", "architecture", "api development",
-    "applicant tracking systems", "administration", "active listening", "android",
-}
+SEARCH_FILE = Path(__file__).resolve().parents[1] / "website" / "url.txt"
 
 
-def collect(payload):
+def search_settings(endpoint):
+    url = SEARCH_FILE.read_text(encoding="utf-8").strip()
+    parsed = urlsplit(url)
+    if (parsed.scheme, parsed.netloc, parsed.path.rstrip("/")) != ("https", "remotive.com", "/remote-jobs"):
+        raise ValueError("website/url.txt must contain one Remotive remote-jobs search URL")
+    query = parse_qs(parsed.query)
+    operator = query.get("skillsOperator", ["or"])[0].lower()
+    if operator not in {"or", "and"}:
+        raise ValueError("skillsOperator must be or or and")
+    skills = {tag.strip().casefold() for value in query.get("skills", [])
+              for tag in value.split(",") if tag.strip()}
+    if "{search_url}" in endpoint:
+        endpoint = endpoint.replace("{search_url}", quote(url, safe=""))
+    elif (query.get("location") != ["India"] or query.get("lang") != ["en"]
+          or query.keys() - {"location", "lang", "skills", "skillsOperator"}):
+        raise ValueError("Configure an export supporting {search_url} for this search scope")
+    return endpoint, skills, operator
+
+
+def collect(payload, selected_skills, operator):
     jobs = {}
     for result in payload["result"]["results"]:
         for hit in result["hits"]:
@@ -35,7 +41,8 @@ def collect(payload):
             skills = fields["skills"]
             if not isinstance(skills, list):
                 raise ValueError("Expected a list of skill tags")
-            if SELECTED_SKILLS.isdisjoint(skill.strip().casefold() for skill in skills):
+            tags = {skill.strip().casefold() for skill in skills}
+            if selected_skills and (selected_skills.isdisjoint(tags) if operator == "or" else not selected_skills <= tags):
                 continue
             job = {key: fields[key] for key in
                    ("title", "skills", "company_name", "seniority", "job_type", "url")}
@@ -60,7 +67,7 @@ def fetch(endpoint):
         raise SystemExit("Feed unavailable. Keeping previous deployment.") from None
 
 
-def collect_all(endpoint, read=fetch):
+def collect_all(endpoint, selected_skills, operator, read=fetch):
     jobs = {}
     seen = set()
     page = 0
@@ -84,7 +91,7 @@ def collect_all(endpoint, read=fetch):
                 raise ValueError("Export returned an unexpected page")
             for hit in result["hits"]:
                 seen.add(str(hit["id"]))
-        for job in collect(payload):
+        for job in collect(payload, selected_skills, operator):
             jobs.setdefault(job["url"], job)
         page += 1
         if page >= pages:
@@ -98,7 +105,8 @@ def main():
     endpoint = os.environ.get("REMOTIVE_INDIA_EXPORT_URL", "")
     if urlsplit(endpoint).scheme != "https":
         raise SystemExit("Configure REMOTIVE_INDIA_EXPORT_URL with the authorized HTTPS export URL.")
-    jobs, total = collect_all(endpoint)
+    endpoint, skills, operator = search_settings(endpoint)
+    jobs, total = collect_all(endpoint, skills, operator)
     Path("site/jobs.json").write_text(json.dumps(jobs, ensure_ascii=False, indent=2) + "\n")
     print(f"Checked {total} source listings. Publishing {len(jobs)} unique matching jobs.")
 

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['site/**', 'scripts/collect_india.py', '.github/workflows/pages.yml']
+    paths: ['site/**', 'website/url.txt', 'scripts/collect_india.py', '.github/workflows/pages.yml']
 permissions:
   contents: read
   pages: write
