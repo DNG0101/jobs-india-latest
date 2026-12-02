@@ -1,0 +1,20 @@
+name: Jobs scraper timer
+on:
+  # UTC. Default: every 3 hours at minute 7.
+  # Every 15 minutes: '*/15 * * * *'
+  # Every 30 minutes: '*/30 * * * *'
+  # Every 4 hours: '7 */4 * * *'
+  schedule:
+    - cron: '7 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  scrape:
+    uses: ./.github/workflows/pages.yml
+    secrets:
+      REMOTIVE_INDIA_EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
