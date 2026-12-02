@@ -7,6 +7,22 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 
+SELECTED_SKILLS = {
+    "communication", "data analysis", "python", "sql",
+    "problem-solving", "negotiation", "microsoft office", "salesforce",
+    "excel", "analytical", "aws", "ai",
+    "attention to detail", "agile", "azure", "automation",
+    "accounting", "apis", "analytics", "autocad",
+    "agile methodologies", "administrative support", "accounts receivable", "a/b testing",
+    "azure devops", "angular", "active directory", "auditing",
+    "ansible", "accounts payable", "analytical thinking", "api integration",
+    "adobe creative suite", "api design", "automated testing", "application security",
+    "adaptability", "api testing", "audit", "ai/ml",
+    "apex", "asana", "architecture", "api development",
+    "applicant tracking systems", "administration", "active listening", "android",
+}
+
+
 def collect(payload):
     jobs = {}
     for result in payload["result"]["results"]:
@@ -16,6 +32,11 @@ def collect(payload):
             if not hit["is_blurred"]:
                 continue
             fields = hit["_formatted"]
+            skills = fields["skills"]
+            if not isinstance(skills, list):
+                raise ValueError("Expected a list of skill tags")
+            if SELECTED_SKILLS.isdisjoint(skill.strip().casefold() for skill in skills):
+                continue
             job = {key: fields[key] for key in
                    ("title", "skills", "company_name", "seniority", "job_type", "url")}
             url = urlsplit(job["url"])
