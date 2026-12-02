@@ -24,20 +24,32 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     outputs:
-      working: ${{ steps.config.outputs.working }}
+      ready: ${{ steps.config.outputs.ready }}
     steps:
       - id: config
-        name: Check scraping switch
+        name: Check switch and live feed readiness
+        env:
+          EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
         shell: bash
         run: |
+          ready=false
           case "$WORKING" in
-            on|off) echo "working=$WORKING" >> "$GITHUB_OUTPUT" ;;
+            off) reason="Paused by WORKING=off." ;;
+            on)
+              if [[ "$EXPORT_URL" =~ ^https://[^/[:space:]]+(/[^[:space:]]*)?$ ]]; then
+                ready=true
+                reason="Live collection enabled."
+              else
+                reason="Blocked: configure REMOTIVE_INDIA_EXPORT_URL with a compatible HTTPS feed. No scrape or deployment."
+                echo "::warning::$reason"
+              fi ;;
             *) echo "::error::WORKING must be on or off"; exit 1 ;;
           esac
-          echo "Scraping switch: $WORKING" >> "$GITHUB_STEP_SUMMARY"
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+          echo "$reason" >> "$GITHUB_STEP_SUMMARY"
   scrape:
     needs: settings
-    if: needs.settings.outputs.working == 'on'
+    if: needs.settings.outputs.ready == 'true'
     uses: ./.github/workflows/pages.yml
     secrets:
       REMOTIVE_INDIA_EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
