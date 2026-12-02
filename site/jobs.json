@@ -1,1 +1,416 @@
-[]
+[
+  {
+    "title": "Head of Product Engineering",
+    "skills": [
+      "product engineering",
+      "web development",
+      "mobile development",
+      "backend development",
+      "microservices",
+      "distributed systems",
+      "engineering leadership"
+    ],
+    "company_name": "JustMarkets",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://job-boards.eu.greenhouse.io/justmarkets/jobs/5056949101"
+  },
+  {
+    "title": "Senior Staff Engineer, Generative AI",
+    "skills": [
+      "python",
+      "react",
+      "llms",
+      "prompt engineering",
+      "rag architectures",
+      "docker",
+      "kubernetes"
+    ],
+    "company_name": "Nagarro",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://jobs.smartrecruiters.com/Nagarro1/744000164773959-senior-staff-engineer-generative-ai"
+  },
+  {
+    "title": "Associate Principal Engineer, AI Architect",
+    "skills": [
+      "python",
+      "fastapi",
+      "node.js",
+      "generative ai",
+      "aws",
+      "gcp",
+      "azure"
+    ],
+    "company_name": "Nagarro",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://jobs.smartrecruiters.com/Nagarro1/744000164773629-associate-principal-engineer-ai-architect"
+  },
+  {
+    "title": "Data Engineer",
+    "skills": [
+      "data engineering",
+      "etl",
+      "sql",
+      "python",
+      "scala",
+      "spark",
+      "azure"
+    ],
+    "company_name": "Gallagher",
+    "seniority": "mid-level",
+    "job_type": "full-time",
+    "url": "https://jobs.ajg.co.nz/gallagher-nz/jobs/61776"
+  },
+  {
+    "title": "Shell Plan Modeller",
+    "skills": [
+      "civil engineering",
+      "structural engineering",
+      "architecture",
+      "drafting",
+      "autocad",
+      "revit"
+    ],
+    "company_name": "Umdasch Group",
+    "seniority": "mid-level",
+    "job_type": "full-time",
+    "url": "https://jobs.smartrecruiters.com/UmdaschGroup/744000164765404-shell-plan-modeller"
+  },
+  {
+    "title": "Senior Staff Engineer",
+    "skills": [
+      "python",
+      "react",
+      "llms",
+      "prompt engineering",
+      "rag architectures",
+      "docker",
+      "kubernetes"
+    ],
+    "company_name": "Nagarro",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://jobs.smartrecruiters.com/Nagarro1/744000164765799-senior-staff-engineer"
+  },
+  {
+    "title": "Creative Strategist",
+    "skills": [
+      "direct response",
+      "copywriting",
+      "creative strategy",
+      "data analysis",
+      "customer research",
+      "performance marketing",
+      "dtc marketing"
+    ],
+    "company_name": "UMAEZ LLC",
+    "seniority": "mid-level",
+    "job_type": "full-time",
+    "url": "https://jobs.workable.com/view/iB9178CmVMSNpUdcFoyygN/remote-creative-strategist---us-market-(health-%26-wellness-dtc)-in-spain-at-umaez-llc"
+  },
+  {
+    "title": "Manufacturing Specialist",
+    "skills": [
+      "electronics manufacturing",
+      "pcb fabrication"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "senior",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/oTgutqECGzWzhJmX9DGSZX/remote-manufacturing-specialist-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Funds Attorney",
+    "skills": [
+      "drafting",
+      "negotiating",
+      "redlining"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "mid-level",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/6QQCrA2QXi1jkGFj5QynAs/remote-funds-attorney-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Legal Counsel",
+    "skills": [
+      "technology transactions",
+      "legal risk assessment"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "mid-level",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/6t3JtoqPA9JafhiW1WQQeL/remote-legal-counsel-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Oncologist",
+    "skills": [
+      "oncology",
+      "hematology",
+      "clinical trials"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "senior",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/7WaQpQHD4gUdsrvKTwgXVg/remote-oncologist-in-india-at-weekday-ai"
+  },
+  {
+    "title": "CAM Programmer",
+    "skills": [
+      "autodesk fusion 360",
+      "cnc machining",
+      "gd&t"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "senior",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/h6LjBP53jcNbonfFbKxfuC/remote-cam-programmer-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Obstetrics and Gynecology Physician",
+    "skills": [
+      "clinical guidelines",
+      "clinical research",
+      "analytical"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "senior",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/c6QqrBJE7goJQqrRQ5RhxR/remote-obstetrics-and-gynecology-(ob%2Fgyn)-physician-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Internal Medicine Physician",
+    "skills": [
+      "internal medicine",
+      "clinical practice",
+      "clinical guidelines",
+      "chronic disease management",
+      "telemedicine"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "senior",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/k5o2Et612pbjVLzaXuuvRj/remote-internal-medicine-physician-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Total Rewards Specialist",
+    "skills": [
+      "excel",
+      "sap hcm",
+      "data analysis",
+      "stakeholder management",
+      "hr operations"
+    ],
+    "company_name": "SAP IT Business Systeme",
+    "seniority": "mid-level",
+    "job_type": "full-time",
+    "url": "https://jobs.smartrecruiters.com/SAPITBusinessSysteme/744000164757513-total-rewards-specialist-compensation-operations-m-f-d-limited-mutiple-locations-possible"
+  },
+  {
+    "title": "Operations & Quality Associate",
+    "skills": [
+      "operations management",
+      "quality control",
+      "data analysis",
+      "google sheets",
+      "excel",
+      "problem-solving",
+      "communication",
+      "process improvement"
+    ],
+    "company_name": "Apna",
+    "seniority": "entry-level",
+    "job_type": "full-time",
+    "url": "https://jobs.workable.com/view/qqrJzRfCSBfF6CKQktEKLm/remote-operations-%26-quality-associate-in-india-at-apna"
+  },
+  {
+    "title": "Technical Support Account Manager",
+    "skills": [
+      "customer success",
+      "information security",
+      "cloud infrastructure",
+      "data analysis",
+      "communication",
+      "leadership"
+    ],
+    "company_name": "Tenable, Inc.",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://job-boards.greenhouse.io/tenableinc/jobs/5496950008"
+  },
+  {
+    "title": "Lead Engineer",
+    "skills": [
+      "java",
+      "sql",
+      "data analysis",
+      "cloud solutions"
+    ],
+    "company_name": "Majesco",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://fa-emad-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/5442"
+  },
+  {
+    "title": "Manager-Funds Transfer Pricing",
+    "skills": [
+      "advanced excel",
+      "power bi",
+      "sql"
+    ],
+    "company_name": "Mashreq",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://hcld.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/7430"
+  },
+  {
+    "title": "Staff Engineer",
+    "skills": [
+      "test management",
+      "servicenow",
+      "itsm",
+      "vulnerability management",
+      "cmdb",
+      "system integration testing",
+      "user acceptance testing",
+      "defect management"
+    ],
+    "company_name": "Nagarro",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://jobs.smartrecruiters.com/Nagarro1/744000164741179-staff-engineer-servicenow-atf"
+  },
+  {
+    "title": "Senior Associate - PCM Staff Accountant",
+    "skills": [
+      "accounting",
+      "general ledger",
+      "reconciliation",
+      "excel",
+      "analytical",
+      "communication"
+    ],
+    "company_name": "Davies",
+    "seniority": "mid-level",
+    "job_type": "full-time",
+    "url": "https://davies.pinpointhq.com/en/postings/6b2016ea-9e80-48f5-9685-13123568ae98"
+  },
+  {
+    "title": "M&A Attorney",
+    "skills": [
+      "m&a",
+      "corporate law",
+      "contract negotiation",
+      "contract drafting",
+      "legal analysis"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "mid-level",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/rmDfJvDV6btEsBHG3K26PQ/remote-m%26a-attorney-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Technical 3D Artist",
+    "skills": [
+      "3d modeling",
+      "blender",
+      "3ds max",
+      "solidworks",
+      "fusion 360"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "mid-level",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/7XoeqHXXWfNC3vAPNRSrE8/remote-technical-3d-artist%2C-simulation-ready-assets-%26-digital-twins-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Senior Technical Trainer",
+    "skills": [
+      "technical training",
+      "instructional design",
+      "saas",
+      "cloud technologies",
+      "security technologies",
+      "python",
+      "powershell"
+    ],
+    "company_name": "Swimlane",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://ats.rippling.com/swimlane/jobs/52f00be6-01d5-4963-b83d-48c88b949c5a"
+  },
+  {
+    "title": "Game Developers",
+    "skills": [
+      "game development",
+      "cross-platform development"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://jobs.workable.com/view/7wUvPTme9WL8K2Jok1wL2b/remote-game-developers-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Senior Manager - Technology - Business Intelligence",
+    "skills": [
+      "business intelligence",
+      "qlik sense",
+      "asp.net core",
+      "react.js",
+      "rest apis",
+      "sql",
+      "azure data lake",
+      "data warehousing"
+    ],
+    "company_name": "Mashreq",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://hcld.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/7055"
+  },
+  {
+    "title": "Assistant Vice President - Technology - Data Engineer",
+    "skills": [
+      "big data",
+      "sql",
+      "data engineering",
+      "data architecture",
+      "data modeling",
+      "data governance",
+      "python",
+      "hadoop"
+    ],
+    "company_name": "Mashreq",
+    "seniority": "senior",
+    "job_type": "full-time",
+    "url": "https://hcld.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/7128"
+  },
+  {
+    "title": "Nephrologist",
+    "skills": [
+      "nephrology",
+      "ai evaluation",
+      "clinical guidelines",
+      "clinical research",
+      "medical education"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "mid-level",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/dFN5RksaHEjei5amkACWaC/remote-nephrologist-in-india-at-weekday-ai"
+  },
+  {
+    "title": "Ophthalmologist",
+    "skills": [
+      "ophthalmology",
+      "clinical evaluation",
+      "diagnostic imaging",
+      "clinical guidelines"
+    ],
+    "company_name": "Weekday AI",
+    "seniority": "mid-level",
+    "job_type": "contract",
+    "url": "https://jobs.workable.com/view/tPqmsr1itbbkNDfisb5ZYY/remote-ophthalmologist-in-india-at-weekday-ai"
+  }
+]
