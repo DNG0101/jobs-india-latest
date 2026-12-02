@@ -1,21 +1,5 @@
 [
   {
-    "title": "Head of Product Engineering",
-    "skills": [
-      "product engineering",
-      "web development",
-      "mobile development",
-      "backend development",
-      "microservices",
-      "distributed systems",
-      "engineering leadership"
-    ],
-    "company_name": "JustMarkets",
-    "seniority": "senior",
-    "job_type": "full-time",
-    "url": "https://job-boards.eu.greenhouse.io/justmarkets/jobs/5056949101"
-  },
-  {
     "title": "Senior Staff Engineer, Generative AI",
     "skills": [
       "python",
@@ -111,64 +95,6 @@
     "url": "https://jobs.workable.com/view/iB9178CmVMSNpUdcFoyygN/remote-creative-strategist---us-market-(health-%26-wellness-dtc)-in-spain-at-umaez-llc"
   },
   {
-    "title": "Manufacturing Specialist",
-    "skills": [
-      "electronics manufacturing",
-      "pcb fabrication"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "senior",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/oTgutqECGzWzhJmX9DGSZX/remote-manufacturing-specialist-in-india-at-weekday-ai"
-  },
-  {
-    "title": "Funds Attorney",
-    "skills": [
-      "drafting",
-      "negotiating",
-      "redlining"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "mid-level",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/6QQCrA2QXi1jkGFj5QynAs/remote-funds-attorney-in-india-at-weekday-ai"
-  },
-  {
-    "title": "Legal Counsel",
-    "skills": [
-      "technology transactions",
-      "legal risk assessment"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "mid-level",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/6t3JtoqPA9JafhiW1WQQeL/remote-legal-counsel-in-india-at-weekday-ai"
-  },
-  {
-    "title": "Oncologist",
-    "skills": [
-      "oncology",
-      "hematology",
-      "clinical trials"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "senior",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/7WaQpQHD4gUdsrvKTwgXVg/remote-oncologist-in-india-at-weekday-ai"
-  },
-  {
-    "title": "CAM Programmer",
-    "skills": [
-      "autodesk fusion 360",
-      "cnc machining",
-      "gd&t"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "senior",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/h6LjBP53jcNbonfFbKxfuC/remote-cam-programmer-in-india-at-weekday-ai"
-  },
-  {
     "title": "Obstetrics and Gynecology Physician",
     "skills": [
       "clinical guidelines",
@@ -179,20 +105,6 @@
     "seniority": "senior",
     "job_type": "contract",
     "url": "https://jobs.workable.com/view/c6QqrBJE7goJQqrRQ5RhxR/remote-obstetrics-and-gynecology-(ob%2Fgyn)-physician-in-india-at-weekday-ai"
-  },
-  {
-    "title": "Internal Medicine Physician",
-    "skills": [
-      "internal medicine",
-      "clinical practice",
-      "clinical guidelines",
-      "chronic disease management",
-      "telemedicine"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "senior",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/k5o2Et612pbjVLzaXuuvRj/remote-internal-medicine-physician-in-india-at-weekday-ai"
   },
   {
     "title": "Total Rewards Specialist",
@@ -266,23 +178,6 @@
     "url": "https://hcld.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/7430"
   },
   {
-    "title": "Staff Engineer",
-    "skills": [
-      "test management",
-      "servicenow",
-      "itsm",
-      "vulnerability management",
-      "cmdb",
-      "system integration testing",
-      "user acceptance testing",
-      "defect management"
-    ],
-    "company_name": "Nagarro",
-    "seniority": "senior",
-    "job_type": "full-time",
-    "url": "https://jobs.smartrecruiters.com/Nagarro1/744000164741179-staff-engineer-servicenow-atf"
-  },
-  {
     "title": "Senior Associate - PCM Staff Accountant",
     "skills": [
       "accounting",
@@ -296,34 +191,6 @@
     "seniority": "mid-level",
     "job_type": "full-time",
     "url": "https://davies.pinpointhq.com/en/postings/6b2016ea-9e80-48f5-9685-13123568ae98"
-  },
-  {
-    "title": "M&A Attorney",
-    "skills": [
-      "m&a",
-      "corporate law",
-      "contract negotiation",
-      "contract drafting",
-      "legal analysis"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "mid-level",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/rmDfJvDV6btEsBHG3K26PQ/remote-m%26a-attorney-in-india-at-weekday-ai"
-  },
-  {
-    "title": "Technical 3D Artist",
-    "skills": [
-      "3d modeling",
-      "blender",
-      "3ds max",
-      "solidworks",
-      "fusion 360"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "mid-level",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/7XoeqHXXWfNC3vAPNRSrE8/remote-technical-3d-artist%2C-simulation-ready-assets-%26-digital-twins-in-india-at-weekday-ai"
   },
   {
     "title": "Senior Technical Trainer",
@@ -340,17 +207,6 @@
     "seniority": "senior",
     "job_type": "full-time",
     "url": "https://ats.rippling.com/swimlane/jobs/52f00be6-01d5-4963-b83d-48c88b949c5a"
-  },
-  {
-    "title": "Game Developers",
-    "skills": [
-      "game development",
-      "cross-platform development"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "senior",
-    "job_type": "full-time",
-    "url": "https://jobs.workable.com/view/7wUvPTme9WL8K2Jok1wL2b/remote-game-developers-in-india-at-weekday-ai"
   },
   {
     "title": "Senior Manager - Technology - Business Intelligence",
@@ -385,32 +241,5 @@
     "seniority": "senior",
     "job_type": "full-time",
     "url": "https://hcld.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/7128"
-  },
-  {
-    "title": "Nephrologist",
-    "skills": [
-      "nephrology",
-      "ai evaluation",
-      "clinical guidelines",
-      "clinical research",
-      "medical education"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "mid-level",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/dFN5RksaHEjei5amkACWaC/remote-nephrologist-in-india-at-weekday-ai"
-  },
-  {
-    "title": "Ophthalmologist",
-    "skills": [
-      "ophthalmology",
-      "clinical evaluation",
-      "diagnostic imaging",
-      "clinical guidelines"
-    ],
-    "company_name": "Weekday AI",
-    "seniority": "mid-level",
-    "job_type": "contract",
-    "url": "https://jobs.workable.com/view/tPqmsr1itbbkNDfisb5ZYY/remote-ophthalmologist-in-india-at-weekday-ai"
   }
 ]
