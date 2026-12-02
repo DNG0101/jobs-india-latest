@@ -19,6 +19,11 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch and filter India jobs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REMOTIVE_INDIA_EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
+        run: python3 scripts/collect_india.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
