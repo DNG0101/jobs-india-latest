@@ -3,14 +3,14 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'scripts/collect_india.py', '.github/workflows/pages.yml']
 permissions:
   contents: read
   pages: write
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: false
+  queue: max
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -19,11 +19,27 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch and filter India jobs
-        if: github.event_name == 'workflow_dispatch'
+      - name: Prepare listings for publication
         env:
           REMOTIVE_INDIA_EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
-        run: python3 scripts/collect_india.py
+        shell: bash
+        run: |
+          if [[ -n "$REMOTIVE_INDIA_EXPORT_URL" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            python3 scripts/collect_india.py
+          else
+            echo "::warning::No export URL configured. Publishing the checked-in snapshot."
+            echo "Published data source: checked-in snapshot. No live collection." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          rows = json.loads(Path("site/jobs.json").read_text())
+          if not isinstance(rows, list) or len({job["url"] for job in rows}) != len(rows):
+              raise ValueError("Expected a list of jobs with unique application URLs")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f"Listings prepared for Pages: {len(rows)}", file=summary)
+          PY
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
