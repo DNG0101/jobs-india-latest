@@ -5,44 +5,34 @@ import json
 import os
 import subprocess
 import time
-from pathlib import Path
 from urllib.error import URLError
-from zoneinfo import ZoneInfo
 from . import batches, scheduler
 from .checkpoint import checkpoint
 from .api_client import fetch_configured
 from .config import load_config
 from .reverse_batch import ReverseBatch
-from .extractor import project_response, digest, project
+from .extractor import project_response, digest
 from .saved_jobs import read_saved_batch
-from .state import STATE, TTL, ingest, write_json
+from .state import write_json
+from .identity import evidence
+from .ledger import Ledger
 
 SAVED_FIELDS={"title":"title","company":"company_name","location":"locations","skills":"skills","seniority":"seniority","job_type":"job_type","discovered_on":"discovered_on","url":"url"}
 
 
-def integrity(state):
-    if state["version"]!=1:raise ValueError("Unsupported checkpoint")
-    for bucket in state["sources"].values():
-        serials=set()
-        for key,(first,day,serial) in bucket["seen"].items():
-            if (day,serial) in serials or not 1<=serial<=bucket["counters"][day]:
-                raise ValueError("Invalid serial checkpoint")
-            serials.add((day,serial))
-            if key in bucket["records"]:
-                r=bucket["records"][key]
-                if [r["first_seen"],r["day"],r["serial"]]!=[first,day,serial] or r["expires"]!=first+TTL:
-                    raise ValueError("Invalid expiry checkpoint")
-        if bucket["records"].keys()-bucket["seen"].keys():
-            raise ValueError("Unindexed active record")
-
-
 def main(live=False):
+    ledger=Ledger()
+    try:
+        return process(ledger,live)
+    finally:
+        ledger.sql.close()
+
+
+def process(ledger,live):
     started=time.monotonic()
     c=load_config()
-    zone=ZoneInfo(c["application"]["timezone"])
     now=int(time.time())
-    state=json.loads(STATE.read_text()) if STATE.exists() else {"version":1,"sources":{}}
-    integrity(state)
+    ledger.expire(now)
     s=scheduler.load()
     if live and (not c["scraping"]["enabled"] or not s["outstanding_request"] or
                  s["last_run"] != os.getenv("GITHUB_RUN_ID")):
@@ -59,45 +49,42 @@ def main(live=False):
         key=legacy if saved else digest([legacy,src["source_id"],src["method"],src["query_parameters"],src["request_body"],e["identity_fields"],c["deduplication"]["identifier_priority"]])
         if not saved and e["record_structure"] not in ("auto","array"):
             key=digest([key,e["record_structure"]])
-        bucket=state["sources"].get(name)
-        if live and bucket and bucket["scope"]==legacy:
-            bucket["scope"]=key
-        if bucket is None:
-            bucket=state["sources"][name]={"scope":key,"seen":{},"counters":{},"records":{}}
-        ingest(bucket,[],now,zone)
-        # Switch scopes only after the replacement input passes structural validation.
-        target=bucket if bucket["scope"]==key else {"scope":key,"seen":{},"counters":{},"records":{}}
-        options={"start":c["serial_number"]["start"],"update":c["deduplication"]["update_existing_records"]}
         if saved and live:
             try:
-                rows,timestamps=read_saved_batch()
-                projected=project(rows,{"identity":["url"],"fields":SAVED_FIELDS},reverse=False)
+                rows,_=read_saved_batch()
+                projected=[]
+                for row in rows:
+                    public={k:row[path] for k,path in SAVED_FIELDS.items()}
+                    keys=evidence(["saved-jobs","remotive.com"],[("job_id",row.get("_source_id")),("application_url",public["url"])],
+                                  public,["title","company","location"])
+                    projected.append((keys,public))
             except (OSError,ValueError,TypeError,KeyError,subprocess.CalledProcessError) as exc:
                 print(f"::warning::Saved snapshot unavailable ({type(exc).__name__}); keeping its checkpoint.")
             else:
-                bucket=state["sources"][name]=target
-                ingest(bucket,projected,now,zone,replace=True,timestamps=timestamps,**options)
+                batches.apply(ledger,name,key,projected,now,c,True,True,ledger.save)
         elif live:
             try:
                 def persist_partial():
-                    integrity(state)
+                    ledger.save()
                     s.update(partial=True,pending_publication=True,last_processed=int(time.time()))
-                    write_json(STATE,state)
                     write_json(scheduler.PATH,s)
                     if os.environ.get("GITHUB_ACTIONS")=="true":
                         checkpoint()
                 with ReverseBatch() as batch:
                     invalid=fetch_configured(src,c["safety"],lambda file: project_response(file,c,batch))
-                    bucket=state["sources"][name]=target
-                    batches.apply(bucket,batch,int(time.time()),zone,options,c,
-                                  e["previous_clear"] and not invalid,persist_partial)
-                    s["partial"]=bool(invalid)
+                    batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial)
+                    s["partial"]=bool(invalid or ledger.conflicts)
                     print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
             except (ValueError,KeyError,IndexError,TypeError,OSError,URLError,http.client.HTTPException,RecursionError) as exc:
                 failed=True
                 print(f"::warning::Source attempt failed ({type(exc).__name__}); keeping unexpired records.")
             scheduler.finish(c,s,not failed,int(time.time()))
-        records=sorted(bucket["records"].values(),key=lambda r:(r["day"],r["serial"]))
+    ledger.expire(int(time.time()))
+    if ledger.conflicts:
+        print(f"::warning::Skipped {ledger.conflicts} ambiguous identities.")
+    for name in ("saved","live"):
+        saved=name=="saved"
+        records=list(ledger.rows(name))
         output[name]={"name":"Saved direct jobs" if saved else c["application"]["name"],"attribution":"Remotive" if saved else src["attribution"],"records":records,
                       "columns":list(SAVED_FIELDS if saved else e["fields"]),
                       "dates":sorted({r["day"] for r in records})}
@@ -108,11 +95,10 @@ def main(live=False):
         print(f"{name}: {len(records)} unexpired records")
     output.update(default_dataset="saved" if src["adapter"]=="remotive" else "live",timezone=c["application"]["timezone"],
                   last_success=s["last_success"],partial=s.get("partial",False),**{k:c[k] for k in ("application","display","pagination","copy")})
-    integrity(state)
     write_json("build/records.json",output)
-    if live or not STATE.exists() or json.loads(STATE.read_text())!=state or s["last_processed"] is None:
+    if live or ledger.sql.total_changes or s["last_processed"] is None:
         s["last_processed"]=int(time.time())
-    write_json(STATE,state)
+    ledger.save()
     write_json(scheduler.PATH,s)
     if c["logging"]["performance_metrics"]:
         print(f"Processing time: {time.monotonic()-started:.3f} seconds")

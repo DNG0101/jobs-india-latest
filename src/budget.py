@@ -31,7 +31,7 @@ def main():
     pages = json.loads(args.inventory.read_text())
     outstanding = sum(a["size_in_bytes"] for page in pages for a in page["artifacts"])
     archive_size = args.archive.stat().st_size
-    check_outputs(args.repo_kib, outstanding, Path("data/state.json").stat().st_size, archive_size)
+    check_outputs(args.repo_kib, outstanding, Path("data/ledger.sqlite3").stat().st_size, archive_size)
     raw = args.raw.stat().st_size if args.raw.is_file() else 0
     archive_raw = 0 < raw <= MAX_RAW and outstanding + archive_size + raw + 2*MIB <= MAX_ARTIFACTS
     print("archive_raw=" + str(archive_raw).lower())

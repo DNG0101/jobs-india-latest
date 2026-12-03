@@ -4,6 +4,8 @@ import unittest
 from zoneinfo import ZoneInfo
 
 from src.batches import apply
+from src.ledger import Ledger
+import time
 from src.config import load_config, validate
 from src.extractor import project_response
 from src.reverse_batch import ReverseBatch
@@ -16,7 +18,7 @@ class UniversalExtraction(unittest.TestCase):
         self.ex=self.cfg["extraction"]
         self.ex.update(records_path="", fields={"Title":"title","Company":"company.name","Optional":"experience"},
                        identity_fields={"job_id":"id"}, required_fields=["Title"], missing_value=None)
-        self.cfg["deduplication"].update(identifier_priority=["job_id","fingerprint"],fingerprint_fields=["Title"])
+        self.cfg["deduplication"].update(identifier_priority=["job_id","fingerprint"],fingerprint_fields=["Title","Company"])
         validate(self.cfg)
 
     def stage(self,response,batch):
@@ -25,15 +27,16 @@ class UniversalExtraction(unittest.TestCase):
             return project_response(file,self.cfg,batch)
 
     def test_reverse_new_rows_keep_previous_serials(self):
-        state={"records":{},"seen":{},"counters":{}}
+        ledger=Ledger(":memory:")
+        self.addCleanup(ledger.sql.close)
         for names,expected in [("ABCDE","EDCBA"),("FBGG","EDCBAGF")]:
             rows=[{"id":n,"title":n,"company":{"name":"Example Company"}} for n in names]
             with ReverseBatch() as batch:
                 self.assertEqual(self.stage(rows,batch),0)
-                apply(state,batch,100000,ZoneInfo("Asia/Kolkata"),{},self.cfg,False,lambda:None)
-            self.assertEqual([(r["serial"],r["fields"]["Title"]) for r in state["records"].values()],
+                apply(ledger,"live","scope",batch,int(time.time()),self.cfg,False,True,lambda:None)
+            self.assertEqual([(r["serial"],r["fields"]["Title"]) for r in ledger.rows("live")],
                              list(enumerate(expected,1)))
-        first=next(iter(state["records"].values()))["fields"]
+        first=next(ledger.rows("live"))["fields"]
         self.assertEqual(list(first),["Title","Company","Optional"])
         self.assertEqual(first["Company"],"Example Company")
         self.assertIsNone(first["Optional"])
@@ -70,11 +73,11 @@ class UniversalExtraction(unittest.TestCase):
             self.assertEqual(self.stage({"data":{"jobs":[]}},batch),0)
             self.assertEqual(len(batch),0)
         with ReverseBatch() as batch:
-            self.assertEqual(self.stage({"data":{"jobs":[{},{"title":"Good"}]}},batch),1)
+            self.assertEqual(self.stage({"data":{"jobs":[{},{"id":"1","title":"Good"}]}},batch),1)
             self.assertEqual(len(batch),1)
         self.ex["skip_invalid_records"]=False
         with ReverseBatch() as batch,self.assertRaises(ValueError):
-            self.stage({"data":{"jobs":[{"title":"Good"},{}]}},batch)
+            self.stage({"data":{"jobs":[{"id":"1","title":"Good"},{}]}},batch)
 
     def test_reverse_spool_crosses_many_batch_boundaries(self):
         with tempfile.TemporaryFile() as file, ReverseBatch() as batch:

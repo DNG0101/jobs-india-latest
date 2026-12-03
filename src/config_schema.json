@@ -13,7 +13,7 @@
       "type": "string"
     },
     "timezone": {
-      "type": "string"
+      "const": "Asia/Kolkata"
     }
   },
   "scraping": {
@@ -151,7 +151,7 @@
   },
   "serial_number": {
     "start": {
-      "type": "positive"
+      "const": 1
     },
     "reset_daily": {
       "const": true
@@ -356,7 +356,7 @@
       "const": true
     },
     "indexed_retention_cleanup": {
-      "const": false
+      "const": true
     },
     "adaptive_batch_size": {
       "type": "bool"

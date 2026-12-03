@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+from .identity import evidence
 import hashlib
 import json
 
@@ -81,18 +83,9 @@ def project_response(file, c, batch):
             fields={name:get(path) for name,path in e["fields"].items()}
             if any(fields[k] in (None,"",[]) for k in e["required_fields"]):
                 raise ValueError("Missing required field")
-            for key in d["identifier_priority"]:
-                if key=="fingerprint":
-                    values=[fields[k] for k in d["fingerprint_fields"]]
-                    if not any(v not in (None,"",[]) for v in values):
-                        raise ValueError("Missing identity")
-                    ident=digest(["fingerprint",*values])
-                else:
-                    value=get(e["identity_fields"][key])
-                    if value in (None,"",[]):
-                        continue
-                    ident=digest([value]) if key=="application_url" else digest([key,value])
-                break
+            namespace=[c["source"]["source_id"],urlsplit(c["source"]["api_url"]).hostname]
+            identifiers=[(key,get(e["identity_fields"][key])) for key in d["identifier_priority"] if key!="fingerprint"]
+            ident=evidence(namespace,identifiers,fields,d["fingerprint_fields"])
             projected={k:e["missing_value"] if v is None or v=="" else v for k,v in fields.items()}
         except (ValueError,TypeError,KeyError,IndexError,AttributeError):
             if not e["skip_invalid_records"]:

@@ -39,6 +39,7 @@
       "url": "url"
     },
     "identity_fields": {
+      "job_id": "id",
       "application_url": "url"
     },
     "required_fields": [
@@ -54,6 +55,7 @@
     "enabled": true,
     "scope": "global",
     "identifier_priority": [
+      "job_id",
       "application_url",
       "fingerprint"
     ],
@@ -154,7 +156,7 @@
     "use_disk_spooling": true,
     "incremental_json_parsing": true,
     "indexed_duplicate_detection": true,
-    "indexed_retention_cleanup": false,
+    "indexed_retention_cleanup": true,
     "adaptive_batch_size": true,
     "default_batch_size": 100,
     "minimum_batch_size": 25,

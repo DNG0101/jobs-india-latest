@@ -1,10 +1,10 @@
 """Checkpoint validated records without clearing a previous batch mid-update."""
 import time
 from itertools import islice
-from .state import ingest
 
 
-def apply(bucket, records, now, zone, options, cfg, replace, persist):
+
+def apply(ledger, name, scope, records, first, cfg, replace, complete, persist):
     tuning=cfg["optimization"]
     recovery=cfg["recovery"]
     size=tuning["default_batch_size"]
@@ -13,16 +13,14 @@ def apply(bucket, records, now, zone, options, cfg, replace, persist):
     offset=0
     since_save=0
     last=time.monotonic()
+    initial_conflicts=ledger.conflicts
     while offset<len(records):
         begin=time.monotonic()
-        chunk=[]
-        for identity,fields in islice(iterator,size):
-            if identity not in seen:
-                seen.add(identity)
-                chunk.append((identity,fields))
-        offset+=size
-        ingest(bucket,chunk,now,zone,**options)
-        since_save+=len(chunk)
+        now=int(time.time())
+        for keys,fields in islice(iterator,size):
+            ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],seen)
+            offset+=1
+            since_save+=1
         elapsed=time.monotonic()-begin
         if tuning["adaptive_batch_size"]:
             if elapsed>0.5:
@@ -34,6 +32,4 @@ def apply(bucket, records, now, zone, options, cfg, replace, persist):
             persist()
             since_save=0
             last=time.monotonic()
-    if replace:
-        for key in bucket["records"].keys()-seen:
-            del bucket["records"][key]
+    ledger.finish_batch(name,scope,seen,replace,complete and ledger.conflicts==initial_conflicts)

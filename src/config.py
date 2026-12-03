@@ -66,6 +66,10 @@ def validate(c):
     priority=d["identifier_priority"]
     if not priority or priority[-1]!="fingerprint" or len(set(priority))!=len(priority) or not set(priority[:-1])<=e["identity_fields"].keys() or not d["fingerprint_fields"]:
         raise ValueError("Invalid identity fallback order")
+    if set(priority[:-1])!=set(e["identity_fields"]) or ("application_url" in priority and priority[-2]!="application_url"):
+        raise ValueError("Use all mapped IDs before application_url and fingerprint")
+    if len({e["fields"][k] for k in d["fingerprint_fields"]}) < 2 or len({e["fields"][k] for k in d["fingerprint_fields"]})!=len(d["fingerprint_fields"]):
+        raise ValueError("Fingerprinting requires at least two stable public fields")
     limits=c["safety"]
     if not (limits["maximum_response_size_mb"]<=64 and limits["maximum_decompressed_size_mb"]<=64 and limits["maximum_json_depth"]<=128 and max(limits["read_timeout_seconds"],limits["connection_timeout_seconds"])<=limits["overall_request_timeout_seconds"]<=180):
         raise ValueError("Request limits exceed the runner budget")

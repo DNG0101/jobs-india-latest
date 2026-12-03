@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from src.ledger import Ledger
 from src.config import load_config
 from src.main import main
 from src.scheduler import decide, load, publication
@@ -37,11 +38,17 @@ class PausedMaintenance(unittest.TestCase):
                     main(True)
             state=json.loads(STATE.read_text())
             site=json.loads(Path("build/records.json").read_text())
-            for name,bucket in state["sources"].items():
-                self.assertEqual(list(bucket["records"]),["current"])
-                self.assertEqual(bucket["records"]["current"],buckets[name]["records"]["current"])
-                self.assertIn("expired",bucket["seen"])
-                self.assertEqual(site[name]["dates"],[bucket["records"]["current"]["day"]])
+            self.assertEqual(state["version"],2)
+            ledger=Ledger()
+            try:
+                for name in buckets:
+                    current,=list(ledger.rows(name))
+                    self.assertEqual(current["fields"],{"title":"current"})
+                    self.assertEqual(current["serial"],buckets[name]["records"]["current"]["serial"])
+                    self.assertEqual(site[name]["dates"],[current["day"]])
+                self.assertTrue(ledger.hits("legacy","expired"))
+            finally:
+                ledger.sql.close()
             Path("dist").mkdir()
             Path("dist/records.json").write_bytes(Path("build/records.json").read_bytes())
             pending=load()

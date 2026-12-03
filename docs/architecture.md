@@ -6,9 +6,10 @@
 | src/main.py | Coordinates the two datasets and writes the projected public JSON |
 | src/config.py, src/api_client.py | Validate mappings, enforce request limits, download a response |
 | src/remotive.py, src/saved_jobs.py | Apply Remotive-specific filters and reconstruct accepted saved snapshots from Git history |
-| src/extractor.py, src/state.py | Project, fingerprint, merge, assign serials and expire records |
+| src/extractor.py, src/identity.py, src/ledger.py | Project, fingerprint, merge, assign serials and expire records |
 | src/budget.py, src/publisher.py | Enforce storage limits and assemble deployment files |
-| data/state.json | Durable indexed checkpoint on main |
+| data/ledger.sqlite3 | Durable identity registry, active payloads and shared serial counters on main |
+| data/state.json | Migration marker identifying the SQLite ledger |
 | frontend/ | HTML, CSS, JS, icon and compatibility route |
 | build/, dist/ | Generated processing files and separately assembled Pages website |
 | tests/ | Unit, publication-boundary integration and headless Firefox tests |

@@ -55,6 +55,11 @@ function render(reset = false) {
   for (const r of shown) {
     const item = document.createElement('li');
     item.value = r.serial;
+    if(r.legacy_slot){
+      const label=document.createElement('small');
+      label.textContent=source.name+' · '+r.day+' · #'+r.serial;
+      item.append(label);
+    }
     for (const name of columns(r)) {
       const value = r.fields[name];
       if (!text(value)) continue;
@@ -87,7 +92,7 @@ function format(record, c) {
     if(c.normalize_embedded_newlines) val=val.replace(/[\r\n]+/g,' ');
     return c.include_column_names?key+c.key_value_separator+val:val;
   });
-  return (c.include_serial_number?record.serial+c.serial_separator:'')+values.join(c.field_separator);
+  return (c.include_serial_number?(record.legacy_slot?data[el('source').value].name+' ': '')+record.serial+c.serial_separator:'')+values.join(c.field_separator);
 }
 el('copy').onclick = async () => {
   const c=data.copy;

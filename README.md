@@ -23,3 +23,5 @@ Standard public Ubuntu runners and Pages operate without a paid service or payme
 [Configuration, modes and precedence](docs/configuration.md) · [Architecture](docs/architecture.md) · [Troubleshooting](docs/troubleshooting.md) · [Recovery](docs/recovery.md) · [Security](docs/security.md) · [Verification](docs/requirements-traceability.md)
 
 [JSON extraction examples and serial order](docs/extraction.md)
+
+Both datasets now use one SQLite identity registry and one serial sequence per India calendar date. See [Identity and retention](docs/identity-retention.md) for matching priorities, migration of existing numbers and what expires.

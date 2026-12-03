@@ -2,7 +2,7 @@
 import json
 import subprocess
 from datetime import datetime
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from .identity import canonical_url
 
 
 
@@ -35,15 +35,13 @@ def matching_jobs(payload):
             fields = hit["_formatted"]
             job = {key: fields[key] for key in
                    ("title", "company_name", "skills", "seniority", "job_type", "locations", "url")}
+            job["_source_id"]=hit.get("id",fields.get("id"))
             stamp = hit["discovered_on"]
             datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
             job["discovered_on"] = stamp
-            url = urlsplit(job["url"])
-            params = parse_qsl(url.query, keep_blank_values=True)
-            clean = [(k, v) for k, v in params if not (k in {"utm_source", "ref"} and v == "remotive.com")]
-            if clean != params:
-                job["url"] = url._replace(query=urlencode(clean)).geturl()
-            if url.scheme in {"http", "https"} and url.hostname and "remotive.com" not in job["url"].lower():
+            url = canonical_url(job["url"])
+            if url and "remotive.com" not in url.lower():
+                job["url"]=url
                 yield job
 
 
@@ -85,10 +83,11 @@ def read_saved_batch():
             # Replay snapshots chronologically, processing the bottom hit first in each.
             newest = {}
             for job in reversed(list(matching_jobs(batch))):
-                newest.setdefault(job["url"], job)
-            for url, job in newest.items():
-                jobs[url] = job
-                first_seen.setdefault(job["url"], int(timestamp))
+                key=("id",str(job["_source_id"])) if job["_source_id"] is not None else ("url",job["url"])
+                newest.setdefault(key,job)
+            for key,job in newest.items():
+                jobs[key]=job
+                first_seen.setdefault(job["url"],int(timestamp))
         previous_scope = scope
         previous = tree
     return list(jobs.values()), first_seen

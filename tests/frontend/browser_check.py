@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory() as temp:
     day = datetime.now(timezone.utc).date().isoformat()
     rows = [{"serial": n, "day": day, "expires": int(time.time()) + 300,
              "fields": {"title": title, "2": "second", "10": "first", "discovered_on": day}} for n, title in [(1, "A"), (3, "B")]]
+    rows[0]["expires"]-=100
     source = {"name": "Prices", "columns": ["title", "10", "2", "discovered_on"], "records": rows}
     cfg=json.loads(Path("tests/fixtures/remotive-config.json").read_text())
     ui={key:cfg[key] for key in ("application","pagination","display","copy")}
@@ -35,9 +36,20 @@ with tempfile.TemporaryDirectory() as temp:
       await get('copy').onclick();
       check(copied === '1.title:A,10:first,2:second,discovered_on:DAY\\n3.title:B,10:first,2:second,discovered_on:DAY');
       get('first').value = 3; await get('copy').onclick(); check(copied === '3.title:B,10:first,2:second,discovered_on:DAY');
+      Date.now=()=>CUTOFF;
+      get('first').value=1;get('last').value=1;
+      await get('copy').onclick();
+      check(get('feedback').textContent.includes('valid serial range'));
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      check(get('list').children.length===1 && get('list').children[0].value===3);
+      check(get('status').textContent.includes('1 Job total'));
+      Date.now=()=>CUTOFF+3*86400000;
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      check(get('list').children.length===0 && get('copy').disabled);
+      check(!Array.from(get('day').options).some(x=>x.value==='DAY'));
       await fetch('/passed', {method:'POST'});
     </script>"""
-    (root / "index.html").write_text(Path("frontend/index.html").read_text().replace("</body>", test.replace("DAY",day) + "</body>"))
+    (root / "index.html").write_text(Path("frontend/index.html").read_text().replace("</body>", test.replace("DAY",day).replace("CUTOFF",str(rows[0]["expires"]*1000)) + "</body>"))
     passed = threading.Event()
 
     class ResultHandler(SimpleHTTPRequestHandler):
