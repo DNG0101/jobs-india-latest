@@ -2,7 +2,7 @@ name: Publish jobs to Pages
 on:
   push:
     branches: [main]
-    paths: ['site/site/index.html']
+    paths: ['site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
   workflow_call:
     inputs:
       collect_live:
