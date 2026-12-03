@@ -2,7 +2,7 @@
 <html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Remote jobs in India</title>
 <style>
-body{margin:0;background:#f6f7f4;color:#182e27;font:1rem/1.6 system-ui,sans-serif}main{max-width:52rem;margin:auto;padding:3rem 1.2rem}h1{font-size:clamp(2rem,5vw,3.5rem);line-height:1.1}ol{padding-left:2rem}li{background:white;margin:1rem 0;padding:1rem 1.4rem;border:1px solid #cfdbd4;border-radius:.5rem}h2,p{margin:.3rem 0}a{color:#075c47}
+body{margin:0;background:#f6f7f4;color:#182e27;font:1rem/1.6 system-ui,sans-serif}main{max-width:52rem;margin:auto;padding:3rem 1.2rem}h1{font-size:clamp(2rem,5vw,3.5rem);line-height:1.1}ol{padding-left:2rem}li{background:white;margin:1rem 0;padding:1rem 1.4rem;border:1px solid #cfdbd4;border-radius:.5rem}h2,p{margin:.3rem 0}a{overflow-wrap:anywhere;color:#075c47}
 </style></head><body><main><h1>Remote jobs in India</h1><p id="status" role="status">Loading jobs…</p><p>Saved search results from Remotive</p><ol id="jobs"></ol></main>
 <script type="module">
 const status = document.querySelector('#status');
@@ -25,7 +25,7 @@ try {
     if (['https:', 'http:'].includes(url.protocol)) {
       const link = document.createElement('a');
       link.href = url.href;
-      link.textContent = 'Apply for ' + job.title;
+      link.textContent = job.url;
       item.append(link);
     }
     list.append(item);
