@@ -7,3 +7,4 @@
 | 5. Technology stack | Python standard library, indexed checkpoint, browser APIs, pinned Actions | Unit tests, Firefox test and workflow logs |
 | 6. Repository architecture | Separated source, frontend, configuration, durable state and generated deployment; standalone read-only tests | tests/integration/test_publication.py verifies exact deployed filenames and symlink rejection |
 | 7–8. Central configuration and heartbeat | config.json, src/config.py, src/scheduler.py, timer.yml, pages.yml | Configuration, disabled source, failed attempt, delayed execution, initial setup, crash recovery and circuit tests |
+| 9–10. Pause control and one-request collection | Checkpoint-only maintenance and a single GET/POST transport | Pause/expiry integration test and request counts against a local HTTPS origin, including pagination, redirects and errors |

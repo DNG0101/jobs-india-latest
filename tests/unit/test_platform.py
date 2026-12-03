@@ -1,9 +1,7 @@
 import unittest
-from unittest.mock import patch
-from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
 
-from src import api_client, extractor, state
+from src import extractor, state
 
 ZONE = ZoneInfo("Asia/Kolkata")
 SPEC = {"records_path": "data.rows", "count_path": "count", "fields":
@@ -43,13 +41,6 @@ class Lifecycle(unittest.TestCase):
     def test_corrupt_count_and_missing_identity(self):
         with self.assertRaises(ValueError): extractor.extract({"count":2,"data":{"rows":[]}}, SPEC)
         with self.assertRaises(ValueError): extractor.project([{"rate":1}], SPEC)
-
-    def test_one_request_even_on_denial(self):
-        with patch.object(api_client,"build_opener") as opener:
-            opener.return_value.open.side_effect = HTTPError("https://example.org",403,"Denied",{},None)
-            with self.assertRaises(HTTPError): api_client.download("https://example.org/jobs")
-            self.assertEqual(opener.return_value.open.call_count, 1)
-        self.assertIsNone(api_client.SingleRequest().redirect_request(None,None,302,"",{},"https://example.org"))
 
     def test_snapshot_migration(self):
         row = ("id", {"url":"https://example.org/job"})

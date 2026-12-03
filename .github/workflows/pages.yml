@@ -43,16 +43,14 @@ jobs:
         run: |
           python3.12 -m src.scheduler plan "$MODE"
           python3.12 -m src.checkpoint
-      - name: Rebuild saved batch and process heartbeat
+      - name: Process eligible inputs or maintain checkpoint
         if: steps.plan.outcome == 'success'
         env:
-          SAVED_TIMES: ${{ runner.temp }}/saved-times.json
           FETCH: ${{ steps.plan.outputs.fetch }}
           SOURCE_TOKEN: ${{ secrets[steps.plan.outputs.secret] }}
           REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/source-response.json
         run: |
           set -o pipefail
-          python3.12 -m src.saved_jobs
           args=()
           if [[ "$FETCH" == true ]]; then args+=(--live); fi
           timeout --signal=TERM 600s python3.12 -m src.main "${args[@]}" | tee "$RUNNER_TEMP/process.log"

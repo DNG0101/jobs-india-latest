@@ -13,7 +13,7 @@
 | build/, dist/ | Generated processing files and separately assembled Pages website |
 | tests/ | Unit, publication-boundary integration and headless Firefox tests |
 
-The timer calls the publishing workflow with collection enabled. Manual publication uses the same path with collection disabled. The workflow rebuilds saved data from repository history, loads the checkpoint, processes the batch, generates public output, checks sizes, commits the updated checkpoint, and deploys the Pages artifact.
+The timer first checks eligibility and persists the request reservation. An eligible worker reads the supplied saved batch locally and makes one configured GET or POST for live data. It extracts records, checks duplicate identities and assigns serials inside the runner. The worker never follows pagination links or application URLs. Cleanup and publication read the durable checkpoint, prune expired records and regenerate the date index. Pages uploads are gated on publication settings and the public content digest.
 
 **State decision.** Keeping one versioned checkpoint on main preserves the existing ledger and ties each state revision to a recoverable Git commit. A shared workflow concurrency group serializes writers. A non-fast-forward push fails safely. Path filters exclude checkpoint commits. A separate state branch would require cross-branch synchronization without improving recovery for this bounded single-writer workload.
 

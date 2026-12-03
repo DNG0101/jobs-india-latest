@@ -3,6 +3,7 @@ import argparse
 import http.client
 import json
 import os
+import subprocess
 import time
 from pathlib import Path
 from urllib.error import URLError
@@ -12,6 +13,7 @@ from .checkpoint import checkpoint
 from .api_client import fetch_configured
 from .config import load_config
 from .extractor import configured_rows, digest, project
+from .saved_jobs import read_saved_batch
 from .state import STATE, TTL, ingest, write_json
 
 SAVED_FIELDS={"title":"title","company":"company_name","location":"locations","skills":"skills","seniority":"seniority","job_type":"job_type","discovered_on":"discovered_on","url":"url"}
@@ -41,6 +43,9 @@ def main(live=False):
     state=json.loads(STATE.read_text()) if STATE.exists() else {"version":1,"sources":{}}
     integrity(state)
     s=scheduler.load()
+    if live and (not c["scraping"]["enabled"] or not s["outstanding_request"] or
+                 s["last_run"] != os.getenv("GITHUB_RUN_ID")):
+        raise ValueError("An eligible durable request reservation is required")
     src,e=c["source"],c["extraction"]
     window=e["discovered_on"]
     write_json("build/date-window.json",{"discovered_on":window})
@@ -52,20 +57,21 @@ def main(live=False):
         legacy=digest([scope,None if saved else src["api_url"],["url"],SAVED_FIELDS if saved else e["fields"],None if saved else e["records_path"]])
         key=legacy if saved else digest([legacy,src["source_id"],src["method"],src["query_parameters"],src["request_body"],e["identity_fields"],c["deduplication"]["identifier_priority"]])
         bucket=state["sources"].get(name)
-        if bucket and bucket["scope"]==legacy:
+        if live and bucket and bucket["scope"]==legacy:
             bucket["scope"]=key
-        if not bucket or bucket["scope"]!=key:
+        if bucket is None or (live and bucket["scope"]!=key):
             bucket=state["sources"][name]={"scope":key,"seen":{},"counters":{},"records":{}}
         ingest(bucket,[],now,zone)
         options={"start":c["serial_number"]["start"],"update":c["deduplication"]["update_existing_records"]}
-        if saved:
-            rows=json.loads(Path("build/direct-jobs.json").read_text())
-            times=os.getenv("SAVED_TIMES")
-            ingest(bucket,project(rows,{"identity":["url"],"fields":SAVED_FIELDS}),now,zone,replace=True,
-                   timestamps=json.loads(Path(times).read_text()) if times else {},**options)
+        if saved and live:
+            try:
+                rows,timestamps=read_saved_batch()
+                projected=project(rows,{"identity":["url"],"fields":SAVED_FIELDS})
+            except (OSError,ValueError,TypeError,KeyError,subprocess.CalledProcessError) as exc:
+                print(f"::warning::Saved snapshot unavailable ({type(exc).__name__}); keeping its checkpoint.")
+            else:
+                ingest(bucket,projected,now,zone,replace=True,timestamps=timestamps,**options)
         elif live:
-            if not c["scraping"]["enabled"] or not s["outstanding_request"] or s["last_run"]!=os.getenv("GITHUB_RUN_ID"):
-                raise ValueError("An eligible durable request reservation is required")
             try:
                 batch,invalid=configured_rows(fetch_configured(src,c["safety"]),c)
                 def persist_partial():

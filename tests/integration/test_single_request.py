@@ -1,0 +1,91 @@
+"""Count actual HTTPS requests on a local test origin, including failure paths."""
+import json
+import os
+import ssl
+import subprocess
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
+
+from src.api_client import fetch_configured
+from src.config import load_config
+
+class Origin(BaseHTTPRequestHandler):
+    def respond(self):
+        request = urlsplit(self.path)
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.server.received.append((self.command,request.path,parse_qs(request.query),
+                                     self.headers.get("Accept-Language"),body))
+        status = int(request.path.strip("/"))
+        self.send_response(status)
+        if 300 <= status < 400:
+            self.send_header("Location", "/200")
+        if status == 429:
+            self.send_header("Retry-After","0")
+        self.end_headers()
+        self.wfile.write(b'{"jobs":[{"url":"/application"}],"next":"/page2","total":500}')
+
+    do_GET = do_POST = respond
+
+    def log_message(self, *args):
+        pass
+
+
+class SingleSourceRequest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cert,key = (Path(temp.name)/n for n in ("cert.pem","key.pem"))
+        subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+                        "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1",
+                        "-out",str(cert),"-keyout",str(key)],check=True,capture_output=True)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(cert,key)
+        cls.server = ThreadingHTTPServer(("127.0.0.1",0),Origin)
+        cls.addClassCleanup(cls.server.server_close)
+        cls.server.socket = tls.wrap_socket(cls.server.socket,server_side=True)
+        threading.Thread(target=cls.server.serve_forever,daemon=True).start()
+        cls.addClassCleanup(cls.server.shutdown)
+        env = patch.dict(os.environ,{"SSL_CERT_FILE":str(cert),"no_proxy":"127.0.0.1"})
+        env.start()
+        cls.addClassCleanup(env.stop)
+
+    def setUp(self):
+        self.cfg = load_config("tests/fixtures/remotive-config.json")
+        self.source = self.cfg["source"]
+        self.server.received = []
+
+    def fetch(self, status):
+        self.source["api_url"] = f"https://127.0.0.1:{self.server.server_port}/{status}?existing=yes"
+        return fetch_configured(self.source,self.cfg["safety"])
+
+    def test_get_and_post_stop_after_one_response(self):
+        for method in ("GET","POST"):
+            with self.subTest(method=method):
+                self.server.received.clear()
+                payload = {"region":"India"} if method=="POST" else None
+                self.source.update(method=method,request_body=payload,headers={"Accept-Language":"en"},
+                                   query_parameters={"skill":"data analysis"})
+                response = self.fetch(200)
+                self.assertEqual(len(response["jobs"]),1)
+                (verb,path,query,language,body), = self.server.received
+                self.assertEqual((verb,path,query,language),(method,"/200",{"existing":["yes"],"skill":["data analysis"]},"en"))
+                self.assertEqual(json.loads(body) if body else None,payload)
+
+    def test_redirects_rate_limits_and_server_errors_never_repeat(self):
+        for method in ("GET","POST"):
+            for code in (301,302,303,307,308,403,429,503):
+                with self.subTest(method=method,code=code):
+                    self.server.received.clear()
+                    self.source["method"]=method
+                    with self.assertRaises(HTTPError) as raised:
+                        self.fetch(code)
+                    self.assertEqual(raised.exception.code,code)
+                    raised.exception.close()
+                    self.assertEqual([(r[0],r[1]) for r in self.server.received],[(method,f"/{code}")])

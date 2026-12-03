@@ -1,10 +1,8 @@
 """Rebuild the deployed list from direct-job snapshots on main's first-parent history."""
 import json
 import subprocess
-import os
 from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit
-from pathlib import Path
 
 
 
@@ -49,7 +47,7 @@ def matching_jobs(payload):
                 yield job
 
 
-def main():
+def read_saved_batch():
     paths = [SOURCE, SNAPSHOT, CONFIG, "config.json"]
     previous_scope = None
     commits = git("rev-list", "--timestamp", "--first-parent", "--reverse", "HEAD", "--", *paths)
@@ -89,12 +87,4 @@ def main():
                 first_seen.setdefault(job["url"], int(timestamp))
         previous_scope = scope
         previous = tree
-    Path("build").mkdir(exist_ok=True)
-    Path("build/direct-jobs.json").write_text(json.dumps(list(jobs.values()), ensure_ascii=False, indent=2) + "\n")
-    if os.getenv("SAVED_TIMES"):
-        Path(os.environ["SAVED_TIMES"]).write_text(json.dumps(first_seen))
-    print(f"Prepared {len(jobs)} jobs. previous_clear={str(replace).lower()}")
-
-
-if __name__ == "__main__":
-    main()
+    return list(jobs.values()), first_seen

@@ -10,6 +10,10 @@
 4. For a new source, edit the source and extraction sections, identity and fingerprint fields, and application labels in config.json. The generic adapter accepts nested arrays and map paths. A blank endpoint is valid with scraping disabled.
 5. The supplied search response in website/search-response.json remains a data input for the saved employer-link view. Its discovery window and replace/append mode are now extraction.discovered_on and extraction.previous_clear.
 
+When scraping is paused, a newly committed saved response waits for the next eligible collection. Valid checkpointed jobs keep their serials and original expiry. Cleanup, date indexing, pending deployment recovery and browser expiry filtering continue.
+
+Each eligible collection reads one source response. If it contains 30 rows and reports a total of 7,950, only those 30 rows can be processed by that run. Filtering, duplicates and expiry determine how many appear.
+
 The processor assigns each new identity a daily serial and expires it 48 hours after first collection. The displayed URL is clickable. Date selection and range copying run entirely in the browser. Site inputs are limited to approved frontend files and public JSON. Use only data and endpoints suitable for public redistribution.
 
 ## Storage and costs

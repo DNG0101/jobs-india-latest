@@ -68,7 +68,8 @@ function render(reset = false) {
   el('first').value = low ?? '';
   el('last').value = high ?? '';
   el('copy').disabled = !shown.length;
-  el('credit').textContent = key==='saved'?'Saved search results from Remotive':source.attribution || '';
+  el('credit').textContent = key==='saved' ? 'Saved search results from Remotive' :
+    [source.attribution, 'Each scrape reads one API response. Additional pages are outside that run.'].filter(Boolean).join(' · ');
 }
 function stamp(seconds) {
   return new Intl.DateTimeFormat(undefined,{timeZone:data.timezone,dateStyle:'medium',timeStyle:'short'}).format(seconds*1000);
