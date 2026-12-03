@@ -52,14 +52,15 @@ def configured_rows(payload,c):
     if not isinstance(rows,list):
         raise ValueError("records_path must select an array")
     selected=[]
+    filters=search_settings(c["source"]["search_url"]) if c["source"]["adapter"]=="remotive" else None
     invalid=0
     for raw in reversed(rows):
         try:
             if not isinstance(raw,dict):
                 raise ValueError("Expected an object")
             row=raw
-            if c["source"]["adapter"]=="remotive":
-                matches=collect({"jobs":[raw]},*search_settings(c["source"]["search_url"]))
+            if filters is not None:
+                matches=collect({"jobs":[raw]},*filters)
                 if not matches:
                     continue
                 row={**raw,**matches[0]}

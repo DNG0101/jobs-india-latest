@@ -52,3 +52,28 @@ class Heartbeat(unittest.TestCase):
         row={"title":"A","company_name":"B","url":"https://example.org/1"}
         batch,invalid=configured_rows({"jobs":[{},row]},self.cfg)
         self.assertEqual((len(batch),invalid),(1,1))
+
+    def test_pending_publication_precedes_fetch_and_unchanged_site_is_skipped(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from src.scheduler import publication
+        original=Path.cwd()
+        with tempfile.TemporaryDirectory() as temp:
+            try:
+                os.chdir(temp)
+                Path("dist").mkdir()
+                Path("dist/index.html").write_text("first")
+                self.assertTrue(publication(self.cfg,self.state,"normal",100))
+                self.assertFalse(decide(self.cfg,self.state,"immediate",101,"run"))
+                self.state["published_digest"]=self.state["pending_digest"]
+                self.assertFalse(publication(self.cfg,self.state,"cleanup",102))
+                Path("dist/index.html").write_text("changed")
+                self.assertTrue(publication(self.cfg,self.state,"normal",103))
+                self.state["publication_failures"]=4
+                self.assertFalse(publication(self.cfg,self.state,"normal",10000))
+                self.assertTrue(publication(self.cfg,self.state,"recovery",10000))
+                self.cfg["publishing"]["enabled"]=False
+                self.assertFalse(publication(self.cfg,self.state,"publication",10000))
+            finally:
+                os.chdir(original)

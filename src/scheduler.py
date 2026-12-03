@@ -81,7 +81,8 @@ def publication(c,s,mode,now):
         s.update(pending_digest=digest,publication_failures=0,publication_after=0)
     s["pending_publication"]=digest!=s["published_digest"]
     return c["publishing"]["enabled"] and (mode=="publication" or
-        (s["pending_publication"] and (mode=="recovery" or now>=s["publication_after"])))
+        (s["pending_publication"] and (mode=="recovery" or
+         (s["publication_failures"]<=c["recovery"]["publication_max_retries"] and now>=s["publication_after"]))))
 
 
 def cli():
