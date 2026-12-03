@@ -1,26 +1,112 @@
-"""Assemble a fresh Pages directory from an explicit list of public files."""
+"""Build and verify the complete, allowlisted public snapshot."""
+import hashlib
 import json
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
+
+from .config import load_config
+from .ledger import IST
+from .main import SAVED_FIELDS
+from .scheduler import load as scheduler_state
+from .state import TTL
 
 ASSETS = ("index.html", "app.js", "style.css", "favicon.svg", "404.html", "site/index.html")
 DATA = {"date-window.json": dict, "records.json": dict, "jobs.json": list, "direct-jobs.json": list}
 
 
-def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("dist")):
-    # Refuse to reuse a directory that might contain artifacts from an earlier build.
+def encoded(value):
+    return (json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(",",":"))+"\n").encode()
+
+
+def sha(blob):
+    return hashlib.sha256(blob).hexdigest()
+
+
+def iso(seconds):
+    if type(seconds) is not int:
+        raise ValueError("Expected UTC Unix seconds")
+    return datetime.fromtimestamp(seconds,timezone.utc).isoformat().replace("+00:00","Z")
+
+
+def checked_file(root,name):
+    path=root/name
+    if not path.is_file() or path.resolve()!=root.resolve()/name:
+        raise ValueError(f"Missing or linked publication input: {name}")
+    return path
+
+
+def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("dist"), *, config=None, runtime=None):
+    cfg=load_config() if config is None else config
+    runtime=scheduler_state() if runtime is None else runtime
+    source=json.loads(checked_file(build,"records.json").read_bytes())
+    groups={}
+    public={k:cfg[k] for k in ("application","display","copy","pagination")}
+    public.update(default_dataset=source["default_dataset"],datasets={},discovery_days=cfg["extraction"]["discovered_on"])
+    if public["default_dataset"] not in ("live","saved"):
+        raise ValueError("Invalid default dataset")
+    status=dict(publication="published",scraping_enabled=cfg["scraping"]["enabled"],
+                partial=bool(source["partial"]),source_failures=runtime["consecutive_failures"],
+                last_successful_scrape=iso(source["last_success"]) if source["last_success"] is not None else None,
+                interval_minutes=cfg["scraping"]["interval_minutes"])
+    compat=dict(timezone="Asia/Kolkata",default_dataset=public["default_dataset"],last_success=source["last_success"],
+                partial=status["partial"],**{k:public[k] for k in ("application","display","copy","pagination")})
+    aliases={}
+    for dataset in ("saved","live"):
+        section=source[dataset]
+        cols=list(SAVED_FIELDS if dataset=="saved" else cfg["extraction"]["fields"])
+        label="Saved direct jobs" if dataset=="saved" else cfg["application"]["name"]
+        credit="Remotive" if dataset=="saved" else cfg["source"]["attribution"]
+        meta=dict(name=label,attribution=credit,columns=cols)
+        public["datasets"][dataset]=meta
+        legacy=[]
+        exports=[]
+        keys=set()
+        for row in section["records"]:
+            day,serial,first,end=(row[k] for k in ("date","serial_number","first_scraped_at","expires_at"))
+            if (datetime.fromtimestamp(first,IST).date().isoformat()!=day or end-first!=TTL or
+                type(serial) is not int or serial<1 or (day,serial) in keys or not isinstance(row["fields"],dict)):
+                raise ValueError("Invalid date, expiry, fields or duplicate serial in public record")
+            keys.add((day,serial))
+            fields={k:row["fields"][k] for k in cols if k in row["fields"]}
+            item=dict(dataset=dataset,serial_number=serial,date=day,first_scraped_at=iso(first),
+                      expires_at=iso(end),fields=fields,legacy_slot=bool(row.get("legacy_slot")))
+            groups.setdefault(day,[]).append(item)
+            legacy.append(dict(item,first_scraped_at=first,expires_at=end,first_seen=first,expires=end,day=day,serial=serial))
+            flat=fields.copy()
+            if dataset=="saved" or cfg["source"]["adapter"]=="remotive":
+                flat.update(company_name=fields.get("company"))
+                flat["locations" if dataset=="saved" else "candidate_required_location"]=fields.get("location")
+            exports.append(flat)
+        compat[dataset]=dict(meta,records=legacy,dates=sorted({d for d,_ in keys}))
+        aliases["direct-jobs.json" if dataset=="saved" else "jobs.json"]=exports
+    parts={"public_config":public,"status":status}
+    dates=sorted(groups,reverse=True)
+    for day in dates:
+        parts[day]={"date":day,"records":sorted(groups[day],key=lambda r:(r["serial_number"],r["dataset"]))}
+    version=sha(encoded({k:sha(encoded(v)) for k,v in parts.items()}))
+    files={}
+    hashes={}
+    for name,body in parts.items():
+        blob=encoded(dict(schema_version=1,snapshot=version,**body))
+        hashes[name]=sha(blob)
+        files["data/"+name+".json"]=blob
+    files["data/dates.json"]=encoded(dict(schema_version=1,snapshot=version,dates=dates,hashes=hashes))
+    for name,value in dict(aliases,**{"records.json":compat,"date-window.json":{"discovered_on":public["discovery_days"]}}).items():
+        files[name]=encoded(value)
     destination.mkdir(exist_ok=False)
-    for source, names in ((frontend, ASSETS), (build, DATA)):
-        for name in names:
-            path = source / name
-            if not path.is_file() or path.resolve() != source.resolve() / name:
-                raise ValueError(f"Missing or linked publication input: {name}")
-            if source == build and not isinstance(json.loads(path.read_bytes()), DATA[name]):
-                raise ValueError(f"Invalid public JSON: {name}")
-            target = destination / name
-            target.parent.mkdir(exist_ok=True, parents=True)
-            shutil.copyfile(path, target)
+    for name in ASSETS:
+        target=destination/name
+        target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(checked_file(frontend,name),target)
+    (destination/"data").mkdir()
+    for name,blob in files.items():
+        (destination/name).write_bytes(blob)
+    for name,blob in files.items():
+        actual=checked_file(destination,name).read_bytes()
+        if actual!=blob or not isinstance(json.loads(actual),DATA.get(name,dict)):
+            raise ValueError(f"Invalid public output: {name}")
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     publish()

@@ -25,3 +25,5 @@ Standard public Ubuntu runners and Pages operate without a paid service or payme
 [JSON extraction examples and serial order](docs/extraction.md)
 
 Both datasets now use one SQLite identity registry and one serial sequence per India calendar date. See [Identity and retention](docs/identity-retention.md) for matching priorities, migration of existing numbers and what expires.
+
+The dashboard opens on today in India, including when the selected dataset is empty. Use the dated count buttons to browse earlier records. [Public snapshots and dashboard](docs/public-dashboard.md)

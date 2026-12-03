@@ -1,74 +1,109 @@
-"""Exercise the actual Pages module in Firefox on the GitHub runner."""
+"""Exercise IST date navigation, expiry, copying, and mixed-version recovery in Firefox."""
 import functools
-import os
 import json
-import shutil
+import os
 import subprocess
+import sys
 import tempfile
 import threading
-import time
-from datetime import datetime, timezone
+from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from src.config import load_config
+from src.publisher import publish
+from src.state import write_json
+
+
+def row(day,clock,serial,title,url):
+    at=int(datetime.fromisoformat(day+"T"+clock+"+05:30").timestamp())
+    return dict(date=day,serial_number=serial,first_scraped_at=at,expires_at=at+172800,
+                fields={"title":title,"url":url,"discovered_on":day+" 00:00:00"})
+
+
 with tempfile.TemporaryDirectory() as temp:
-    root = Path(temp)
-    for asset in ("app.js", "style.css", "favicon.svg"):
-        shutil.copy(Path("frontend") / asset, root)
-    day = datetime.now(timezone.utc).date().isoformat()
-    rows = [{"serial": n, "day": day, "expires": int(time.time()) + 300,
-             "fields": {"title": title, "2": "second", "10": "first", "discovered_on": day}} for n, title in [(1, "A"), (3, "B")]]
-    rows[0]["expires"]-=100
-    source = {"name": "Prices", "columns": ["title", "10", "2", "discovered_on"], "records": rows}
-    cfg=json.loads(Path("tests/fixtures/remotive-config.json").read_text())
-    ui={key:cfg[key] for key in ("application","pagination","display","copy")}
-    (root / "records.json").write_text(json.dumps({**ui, "timezone": "UTC", "saved": source, "live": source}))
-    (root / "date-window.json").write_text('{"discovered_on":2}')
-    test = """<script type="module">
+    base=Path(temp);root=base/"dist"
+    cfg=load_config("tests/fixtures/remotive-config.json")
+    cfg["display"]["auto_refresh_seconds"]=5
+    cfg["extraction"]["fields"]={"title":"title","url":"url"}
+    src=dict(default_dataset="saved",partial=False,last_success=None,
+             saved={"records":[row("2026-12-02","23:50:00",2,"Saved","https://example.org/s")]},
+             live={"records":[row("2026-12-01","23:59:00",1,"Earlier","https://example.org/e"),
+                              row("2026-12-02","22:00:00",1,"Yesterday","https://example.org/y"),
+                              row("2026-12-03","00:00:00",1,"A","https://example.org/a"),
+                              row("2026-12-03","00:00:01",3,"B","javascript:alert(1)")]})
+    write_json(base/"build/records.json",src)
+    publish(Path("frontend"),base/"build",root,config=cfg,runtime={"consecutive_failures":0})
+    cfg["application"]["name"]="New snapshot"
+    publish(Path("frontend"),base/"build",root/"next",config=cfg,runtime={"consecutive_failures":0})
+    html=(root/"index.html").read_text().replace('<script type="module" src="./app.js"></script>', '')
+    test="""<script type="module">
+    const get=id=>document.getElementById(id), days=()=>[...get('days').children].map(b=>b.dataset.date);
+    const check=(b,msg)=>{if(!b)throw Error(msg)};
+    const pause=ms=>new Promise(r=>setTimeout(r,ms));
+    let now=Date.parse('2026-12-03T00:10:00+05:30'), stage='old';
+    Date.now=()=>now;
+    const native=window.fetch.bind(window);
+    window.fetch=async(url,args)=>{
+      if(typeof url==='string' && url.startsWith('./data/') && stage!=='old'){
+        if(stage==='mixed' && url.includes('2026-12-03.json'))return native(url,args);
+        return native('./next/'+url.slice(2),args);
+      }
+      return native(url,args);
+    };
+    try{
       await import('./app.js');
-      const get = id => document.getElementById(id);
-      const check = b => { if (!b) throw Error('UI assertion failed'); };
-      check(get('list').children.length === 2);
-      get('source').value = 'live'; get('source').onchange();
-      check(document.querySelector('h1').textContent === 'Prices');
-      let copied;
-      Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
-      await get('copy').onclick();
-      check(copied === '1.title:A,10:first,2:second,discovered_on:DAY\\n3.title:B,10:first,2:second,discovered_on:DAY');
-      get('first').value = 3; await get('copy').onclick(); check(copied === '3.title:B,10:first,2:second,discovered_on:DAY');
-      Date.now=()=>CUTOFF;
-      get('first').value=1;get('last').value=1;
-      await get('copy').onclick();
-      check(get('feedback').textContent.includes('valid serial range'));
-      await new Promise(resolve=>setTimeout(resolve,1500));
-      check(get('list').children.length===1 && get('list').children[0].value===3);
-      check(get('status').textContent.includes('1 Job total'));
-      Date.now=()=>CUTOFF+3*86400000;
-      await new Promise(resolve=>setTimeout(resolve,1500));
-      check(get('list').children.length===0 && get('copy').disabled);
-      check(!Array.from(get('day').options).some(x=>x.value==='DAY'));
-      await fetch('/passed', {method:'POST'});
+      check(get('empty').textContent==='No jobs available for today yet.' && get('total').textContent==='0','empty today');
+      check(days()[0]==='2026-12-03','today first');
+      get('days').lastChild.click();
+      check(get('total').textContent==='1' && get('rows').textContent.includes('Saved'),'yesterday');
+      if(!sessionStorage.reloaded){sessionStorage.reloaded='yes';location.reload();}
+      else{
+        get('source').value='live';get('source').onchange();
+        check(days().length===3 && get('rows').children.length===2,'three dates');
+        check(get('rows').querySelectorAll('a').length===1,'safe links');
+        let copied;Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
+        get('first').value=3;get('first').oninput();await get('copy').onclick();
+        check(get('selection').textContent==='1 selected' && copied==='3.title:B,url:javascript:alert(1)','inclusive range');
+        stage='mixed';now+=6500;await pause(1700);
+        check(get('title').textContent!=='New snapshot' && !get('alert').hidden,'mixed snapshot rejected');
+        stage='new';now+=6500;await pause(1700);
+        check(get('title').textContent==='New snapshot' && get('alert').hidden,'snapshot recovered');
+        get('days').lastChild.click();
+        now=Date.parse('2026-12-03T23:59:00+05:30');await pause(1300);
+        check(!days().includes('2026-12-01') && get('days').firstChild.getAttribute('aria-current')==='date','expired date removed');
+        get('days').lastChild.click();now=Date.parse('2026-12-04T00:00:00+05:30');await pause(1400);
+        check(days()[0]==='2026-12-04' && get('days').firstChild.getAttribute('aria-current')==='date' &&
+              get('total').textContent==='0' && get('copy').disabled,'midnight generated empty today');
+        await native('/passed',{method:'POST'});
+      }
+    }catch(error){await native('/failed',{method:'POST',body:String(error)});}
     </script>"""
-    (root / "index.html").write_text(Path("frontend/index.html").read_text().replace("</body>", test.replace("DAY",day).replace("CUTOFF",str(rows[0]["expires"]*1000)) + "</body>"))
+    (root/"index.html").write_text(html.replace("</body>",test+"</body>"))
     passed = threading.Event()
+
+    failures=[]
 
     class ResultHandler(SimpleHTTPRequestHandler):
         def do_POST(self):
-            if self.path != "/passed":
+            if self.path=="/failed":
+                failures.append(self.rfile.read(int(self.headers["content-length"])).decode())
+            elif self.path != "/passed":
                 self.send_error(404)
                 return
             passed.set()
             self.send_response(204)
             self.end_headers()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(ResultHandler, directory=temp))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(ResultHandler, directory=str(root)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as profile:
         browser = subprocess.Popen(["firefox", "--headless", "--no-remote", "--profile", profile,
             f"http://127.0.0.1:{server.server_port}/"], env={**os.environ, "MOZ_HEADLESS": "1"})
         try:
-            if not passed.wait(45):
-                raise AssertionError("Date, dataset, serial range or clipboard check failed in Firefox")
+            if not passed.wait(55) or failures:
+                raise AssertionError(str(failures) or "Firefox test timed out")
         finally:
             browser.terminate()
             try:

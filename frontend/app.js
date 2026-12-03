@@ -1,145 +1,186 @@
 const el = id => document.getElementById(id);
-const text = value => Array.isArray(value) ? value.map(text).join(', ') :
-  value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
-let data, windowDays, shown = [], signature = '', previousToday = '', busy = false;
+const dateFmt = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
+const fullFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'long'});
+const shortFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});
+const timeFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
+const dayAt = ms => dateFmt.format(ms);
+const text = v => v==null?'':Array.isArray(v)?v.map(text).join(', '):typeof v==='object'?JSON.stringify(v):String(v);
+const dayNumber = day => Date.parse(day+'T00:00:00Z')/86400000;
+let today=dayAt(Date.now()), day=today, model=null, dataset='saved', shown=[], signature='', busy=false, refreshAt=0;
+let loadError='', rangeContext='';
 
-function columns(record) {
-  const configured = data[el('source').value].columns || Object.keys(record.fields);
-  return configured.filter(name => Object.hasOwn(record.fields, name));
+async function read(name, query='') {
+  const response=await fetch('./data/'+name+'.json'+query,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+  if(!response.ok) throw Error('Unavailable '+name);
+  return response.arrayBuffer();
 }
-function dayAt(ms) {
-  return new Intl.DateTimeFormat('en-CA', {timeZone: data.timezone, year:'numeric', month:'2-digit', day:'2-digit'}).format(ms);
-}
-function render(reset = false) {
-  const now = Date.now();
-  const key = el('source').value;
-  const source = data[key];
-  const d=data.display, p=data.pagination;
-  document.title=data.application.name;
-  document.querySelector("h1").textContent = key==="saved" ? data.application.name : source.name;
-  const today = dayAt(now);
-  const active = source.records.filter(r => {
-    if (r.expires * 1000 <= now) return false;
-    if (key !== 'saved') return true;
-    const age = (Date.parse(today) - Date.parse(text(r.fields.discovered_on).slice(0,10))) / 86400000;
-    return age >= 0 && age < windowDays;
-  });
-  const days = [...new Set(active.map(r=>r.day).filter(day=>day<=today))];
-  if(p.show_today_when_empty && !days.includes(today)) days.push(today);
-  days.sort();
-  if(p.date_order==='descending') days.reverse();
-  if(p.auto_switch_at_midnight && previousToday && previousToday!==today) reset=true;
-  previousToday=today;
-  const selectedDay=el('day').value;
-  const day=(!reset && days.includes(selectedDay)) ? selectedDay : days.includes(today) ? today : days[0];
-  shown=active.filter(r=>r.day===day).sort((a,b)=>a.serial-b.serial);
-  const low=shown[0]?.serial, high=shown.at(-1)?.serial;
-  if(d.row_order==='serial_descending') shown.reverse();
-  const next=JSON.stringify([key,days,day,shown.map(r=>r.serial),active.length]);
-  if (!reset && signature === next) return;
-  signature = next;
-  el('feedback').textContent = '';
-  el('fallback').hidden = true;
-  el('day').replaceChildren(...days.map(d => new Option(d,d,false,d===day)));
-  const parts=[];
-  if(d.show_total_records) parts.push(active.length+' '+(active.length===1?data.application.record_name:data.application.record_name_plural)+' total');
-  if(d.show_date_wise_count && day) parts.push(shown.length+' on '+day);
-  if(d.show_available_serial_range && shown.length) parts.push('Serials '+low+'–'+high);
-  if(d.show_last_successful_update && data.last_success) parts.push('Last source update '+stamp(data.last_success));
-  if(d.show_partial_update_status && data.partial) parts.push('Partial update');
-  el('status').textContent=parts.join(' · ');
-  el('list').style.listStyle=d.show_serial_number?'decimal':'none';
-  el('copy').parentElement.hidden=!data.copy.enabled;
-  for(const id of ['first','last']) el(id).parentElement.hidden=!data.copy.range_selection;
-  el('list').replaceChildren();
-  for (const r of shown) {
-    const item = document.createElement('li');
-    item.value = r.serial;
-    if(r.legacy_slot){
-      const label=document.createElement('small');
-      label.textContent=source.name+' · '+r.day+' · #'+r.serial;
-      item.append(label);
-    }
-    for (const name of columns(r)) {
-      const value = r.fields[name];
-      if (!text(value)) continue;
-      if ((name === 'url' || name.endsWith('_url')) && /^https?:\/\//i.test(value)) {
-        const a = document.createElement('a'); a.href=value; a.textContent=value; item.append(a);
-      } else {
-        const line=document.createElement(name==='title'?'h2':'p');
-        line.textContent=name==='title'?text(value):name.replaceAll('_',' ')+': '+text(value);
-        item.append(line);
-      }
-    }
-    for (const [visible,label,value] of [[d.show_scraped_time,'Scraped',r.first_seen],[d.show_expiry_time,'Expires',r.expires]]) {
-      if(visible && value){const line=document.createElement('p');line.textContent=label+' '+stamp(value);item.append(line);}
-    }
-    el('list').append(item);
+const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
+async function loadSnapshot() {
+  const index=decode(await read('dates'));
+  if(index.schema_version!==1 || !/^[a-f0-9]{64}$/.test(index.snapshot) || !Array.isArray(index.dates) ||
+     index.dates.some(d=>typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)) ||
+     new Set(index.dates).size!==index.dates.length) throw Error('Invalid index');
+  if(model?.version===index.snapshot) return model;
+  async function part(name){
+    const bytes=await read(name,'?v='+index.snapshot);
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if(hash!==index.hashes[name]) throw Error('Mismatched public file');
+    const data=decode(bytes);
+    if(data.schema_version!==1 || data.snapshot!==index.snapshot) throw Error('Mixed publication');
+    return data;
   }
-  el('first').value = low ?? '';
-  el('last').value = high ?? '';
-  el('copy').disabled = !shown.length;
-  el('credit').textContent = key==='saved' ? 'Saved search results from Remotive' :
-    [source.attribution, 'Each scrape reads one API response. Additional pages are outside that run.'].filter(Boolean).join(' · ');
-}
-function stamp(seconds) {
-  return new Intl.DateTimeFormat(undefined,{timeZone:data.timezone,dateStyle:'medium',timeStyle:'short'}).format(seconds*1000);
-}
-function format(record, c) {
-  const values=columns(record).map(key=>{
-    const v=record.fields[key];
-    let val=text(v);
-    if(c.normalize_embedded_newlines) val=val.replace(/[\r\n]+/g,' ');
-    return c.include_column_names?key+c.key_value_separator+val:val;
+  const [cfg,status,...pages]=await Promise.all(['public_config','status',...index.dates].map(part));
+  const records=new Map();
+  pages.forEach((page,i)=>{
+    if(page.date!==index.dates[i] || !Array.isArray(page.records) || page.records.some(r=>r.date!==page.date ||
+       !Object.hasOwn(cfg.datasets,r.dataset) || !Number.isFinite(Date.parse(r.expires_at)))) throw Error('Invalid date partition');
+    records.set(page.date,page.records);
   });
-  return (c.include_serial_number?(record.legacy_slot?data[el('source').value].name+' ': '')+record.serial+c.serial_separator:'')+values.join(c.field_separator);
+  return {version:index.snapshot,cfg,status,records};
 }
-el('copy').onclick = async () => {
-  const c=data.copy;
-  if(!c.enabled) return;
-  const lo=el('first').valueAsNumber,hi=el('last').valueAsNumber,now=Date.now();
-  const selected=shown.filter(r=>(!c.range_selection || (r.serial>=lo && r.serial<=hi)) && now<r.expires*1000);
-  if ((c.range_selection && (!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<1||hi<lo))||!selected.length) {
-    el('feedback').textContent='Enter a valid serial range containing visible records.';return;
-  }
-  const lines=selected.map(r=>format(r,c));
-  if(c.include_separate_header) lines.unshift(columns(selected[0]).join(c.field_separator));
-  if(c.include_date_heading) lines.unshift(el('day').value);
-  const content=lines.join(c.record_separator);
+function notice(){
+  const s=model?.status, messages=[];
+  if(loadError) messages.push(model?'Stale data · Showing the last verified publication. Refresh will retry.':'Could not load a verified publication. Retrying automatically.');
+  if(s?.source_failures) messages.push('Stale data · The latest source attempt failed.');
+  else if(s?.scraping_enabled && s.last_successful_scrape && Date.now()-Date.parse(s.last_successful_scrape)>s.interval_minutes*120000)
+    messages.push('Source update overdue.');
+  el('alert').textContent=messages.join(' ');el('alert').hidden=!messages.length;
+}
+async function refresh(){
+  if(busy)return;
+  busy=true;
   try {
-    await navigator.clipboard.writeText(content);
-    el('feedback').textContent='Copied '+selected.length+' records.';
-  } catch {
-    if(!c.clipboard_fallback){el('feedback').textContent='Clipboard unavailable.';return;}
-    el('fallback').value=content;el('fallback').hidden=false;el('fallback').select();
-    el('feedback').textContent='Select and copy the text below.';
+    const next=await loadSnapshot();
+    if(next!==model){
+      if(!model)dataset=next.cfg.default_dataset;
+      model=next;
+      el('source').replaceChildren(...Object.entries(model.cfg.datasets).map(([k,v])=>new Option(v.name,k)));
+      el('source').value=dataset;el('source').disabled=false;
+      signature='';
+    }
+    loadError='';
+  } catch(error){ loadError=String(error); }
+  finally {
+    busy=false;
+    refreshAt=Date.now()+(loadError?5:model.cfg.display.auto_refresh_seconds)*1000;
+    render();notice();
+  }
+}
+function eligible(r,now){
+  if(r.dataset!==dataset || Date.parse(r.expires_at)<=now || r.date>today)return false;
+  if(dataset!=='saved')return true;
+  const age=dayNumber(today)-dayNumber(String(r.fields.discovered_on||'').slice(0,10));
+  return age>=0 && age<model.cfg.discovery_days;
+}
+function safeUrl(value){
+  if(typeof value!=='string'||!/^https?:\/\//i.test(value)||/[\u0000-\u0020\\]/.test(value))return null;
+  try{const u=new URL(value);return u.hostname&&!u.username&&!u.password?u:null;}catch{return null;}
+}
+function cell(row,tag,value,url=false){
+  const c=document.createElement(tag),u=url?safeUrl(value):null;
+  if(u){const a=document.createElement('a');a.href=u.href;a.textContent=value;a.rel='noopener noreferrer';c.append(a);}
+  else c.textContent=text(value);
+  row.append(c);
+}
+function selected(){
+  const c=model.cfg.copy,lo=el('first').valueAsNumber,hi=el('last').valueAsNumber;
+  if(c.range_selection && (!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<Number(el('first').min)||hi>Number(el('last').max)||lo>hi))return [];
+  const now=Date.now();
+  return shown.filter(r=>eligible(r,now) && (!c.range_selection||(lo<=r.serial_number&&r.serial_number<=hi)));
+}
+function selection(){
+  const n=selected().length;
+  el('selection').textContent=n+' selected';el('copy').disabled=!model.cfg.copy.enabled||n===0;
+}
+function render(reset=false){
+  const now=Date.now(),clockDay=dayAt(now);
+  if(clockDay!==today){today=clockDay;day=today;reset=true;}
+  el('dateTitle').textContent=fullFmt.format(Date.parse(day+'T12:00:00Z'));el('today').hidden=day!==today;
+  if(!model){
+    el('days').replaceChildren(Object.assign(document.createElement('button'),{textContent:shortFmt.format(now)+' (—)',disabled:true}));
+    el('empty').textContent=loadError?'Data unavailable.':'Loading records…';return;
+  }
+  const {cfg,status}=model,meta=cfg.datasets[dataset],display=cfg.display;
+  const byDay=new Map([[today,[]]]);
+  for(const [d,records] of model.records){
+    const active=records.filter(r=>eligible(r,now));
+    if(active.length)byDay.set(d,active);
+  }
+  if(!byDay.has(day)){day=today;reset=true;el('dateTitle').textContent=fullFmt.format(now);el('today').hidden=false;}
+  const days=[...byDay.keys()].sort();
+  if(cfg.pagination.date_order==='descending')days.reverse();
+  const list=byDay.get(day).sort((a,b)=>a.serial_number-b.serial_number);
+  const lo=list[0]?.serial_number,hi=list.at(-1)?.serial_number;
+  shown=display.row_order==='serial_descending'?[...list].reverse():list;
+  const key=JSON.stringify([model.version,dataset,today,day,days.map(d=>[d,byDay.get(d).length]),shown.map(r=>r.serial_number)]);
+  if(!reset && signature===key)return;
+  signature=key;
+  const noun=cfg.application.record_name_plural.toLocaleLowerCase('en');
+  el('title').textContent=cfg.application.name;document.title=cfg.application.name;
+  el('totalLabel').textContent='Total available '+noun+':';
+  el('allDates').textContent=[...byDay.values()].reduce((n,rows)=>n+rows.length,0)+' across all dates';
+  el('total').textContent=list.length;el('range').textContent=list.length?lo+'–'+hi:'—';
+  el('total').parentElement.hidden=!display.show_total_records;
+  el('range').parentElement.hidden=!display.show_available_serial_range;
+  el('lastUpdate').parentElement.hidden=!display.show_last_successful_update;
+  el('lastUpdate').textContent=status.last_successful_scrape?timeFmt.format(Date.parse(status.last_successful_scrape)):'No successful scrape recorded';
+  el('pub').textContent=['Published',!status.scraping_enabled?'Scraping paused':'',display.show_partial_update_status&&status.partial?'Partial source update':''].filter(Boolean).join(' · ');
+  el('days').replaceChildren(...days.map(d=>{
+    const b=document.createElement('button');b.type='button';b.dataset.date=d;
+    b.textContent=shortFmt.format(Date.parse(d+'T12:00:00Z'))+(display.show_date_wise_count?' ('+byDay.get(d).length+')':'');
+    if(d===day)b.setAttribute('aria-current','date');
+    b.onclick=()=>{day=d;render(true);};return b;
+  }));
+  const header=document.createElement('tr');
+  if(display.show_serial_number)cell(header,'th','S.No.');
+  for(const col of meta.columns)cell(header,'th',col.replaceAll('_',' '));
+  if(display.show_scraped_time)cell(header,'th','Scraped · IST');
+  if(display.show_expiry_time)cell(header,'th','Expires · IST');
+  el('head').replaceChildren(header);
+  el('rows').replaceChildren(...shown.map(r=>{
+    const tr=document.createElement('tr');
+    if(display.show_serial_number)cell(tr,'td',(r.legacy_slot?meta.name+' · ':'')+r.serial_number);
+    for(const col of meta.columns)cell(tr,'td',r.fields[col],true);
+    if(display.show_scraped_time)cell(tr,'td',timeFmt.format(Date.parse(r.first_scraped_at)));
+    if(display.show_expiry_time)cell(tr,'td',timeFmt.format(Date.parse(r.expires_at)));
+    return tr;
+  }));
+  el('empty').textContent=day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
+  el('empty').hidden=!!list.length;el('scroll').hidden=!list.length;
+  el('tools').hidden=!cfg.copy.enabled;
+  for(const id of ['first','last']){
+    const input=el(id);input.parentElement.hidden=!cfg.copy.range_selection;
+    input.min=lo??1;input.max=hi??'';input.disabled=!list.length;
+    if(reset || rangeContext!==dataset+day || !list.length)input.value=(id==='first'?lo:hi)??'';
+  }
+  rangeContext=dataset+day;el('feedback').textContent='';el('fallback').hidden=true;selection();
+  el('credit').textContent=meta.attribution+(dataset==='live'?' · One source response per scrape.':'');
+}
+el('source').onchange=()=>{dataset=el('source').value;day=today;render(true);};
+for(const id of ['first','last'])el(id).oninput=selection;
+el('copy').onclick=async()=>{
+  if(!model)return;
+  const requestedDay=day;render();if(day!==requestedDay)return;
+  const c=model.cfg.copy,rows=selected();
+  if(!rows.length||!c.enabled)return;
+  const meta=model.cfg.datasets[dataset];
+  const lines=rows.map(r=>{
+    const values=meta.columns.map(k=>{
+      let v=text(r.fields[k]);if(c.normalize_embedded_newlines)v=v.replace(/[\r\n]+/g,' ');
+      return c.include_column_names?k+c.key_value_separator+v:v;
+    });
+    return (c.include_serial_number?(r.legacy_slot?meta.name+' ':'')+r.serial_number+c.serial_separator:'')+values.join(c.field_separator);
+  });
+  if(c.include_separate_header)lines.unshift(meta.columns.join(c.field_separator));
+  if(c.include_date_heading)lines.unshift(day);
+  const content=lines.join(c.record_separator);
+  try{await navigator.clipboard.writeText(content);el('feedback').textContent='Copied '+rows.length+' records.';}
+  catch{
+    if(c.clipboard_fallback){el('fallback').value=content;el('fallback').hidden=false;el('fallback').select();el('feedback').textContent='Select and copy the text.';}
+    else el('feedback').textContent='Clipboard unavailable.';
   }
 };
-async function read(path) {
-  const response=await fetch(path,{cache:'no-store'});
-  if(!response.ok) throw new Error();
-  return response.json();
-}
-try {
-  const [records,config]=await Promise.all([read('./records.json'),read('./date-window.json')]);
-  data=records;windowDays=config.discovered_on;
-  for (const key of ['saved','live']) el('source').add(new Option(data[key].name,key));
-  el('source').value=data.default_dataset || 'saved';
-  el('source').onchange=()=>render(true);
-  el('day').onchange=()=>{signature='';render();};
-  render(true);setInterval(()=>render(),data.display.expiry_check_seconds*1000);
-  setInterval(async ()=>{
-    if(busy || document.hidden)return;
-    busy=true;
-    try {
-      const [fresh,window]=await Promise.all([read('./records.json'),read('./date-window.json')]);
-      if(JSON.stringify(data)!==JSON.stringify(fresh) || windowDays!==window.discovered_on){
-        data=fresh;windowDays=window.discovered_on;signature='';
-        for(const opt of el('source').options)opt.textContent=data[opt.value].name;
-        render();
-      }
-    } catch { /* Keep the last readable publication and retry at the next refresh. */ }
-    finally {busy=false;}
-  },data.display.auto_refresh_seconds*1000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});
-} catch { el('status').textContent='Records could not be loaded. Refresh to try again.'; }
+function tick(){render();notice();if(Date.now()>=refreshAt&&!document.hidden)void refresh();}
+render();await refresh();
+setInterval(tick,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});

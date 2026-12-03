@@ -180,7 +180,7 @@
       "type": "string"
     },
     "show_today_when_empty": {
-      "type": "bool"
+      "const": true
     },
     "hide_empty_previous_dates": {
       "const": true
@@ -189,7 +189,7 @@
       "const": true
     },
     "auto_switch_at_midnight": {
-      "type": "bool"
+      "const": true
     },
     "fallback_on_date_removal": {
       "const": "today"

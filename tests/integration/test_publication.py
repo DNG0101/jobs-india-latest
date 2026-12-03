@@ -1,24 +1,54 @@
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from src.config import load_config
 from src.publisher import ASSETS, DATA, publish
+from src.state import write_json
+
+
+def fixture():
+    cfg=load_config("tests/fixtures/remotive-config.json")
+    src={"last_success":None,"partial":False,"default_dataset":"saved","saved":{"records":[]},"live":{"records":[]}}
+    return cfg,src
 
 
 class Publication(unittest.TestCase):
     def test_manifest_and_symlink_protection(self):
+        cfg,src=fixture()
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            build = root / "build"
-            build.mkdir()
-            for name, kind in DATA.items():
-                (build / name).write_text("[]" if kind is list else "{}")
-            (build / "state.json").write_text('{"internal":true}')
-            out = root / "dist"
-            publish(Path("frontend"), build, out)
-            names = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
-            self.assertEqual(names, set(ASSETS) | DATA.keys())
-            (build / "records.json").unlink()
-            (build / "records.json").symlink_to(build / "state.json")
+            root=Path(directory);build=root/"build";out=root/"dist"
+            row=dict(date="1970-01-01",serial_number=1,first_scraped_at=0,expires_at=172800,
+                     fields={"title":"Public","internal":"do not publish"})
+            src["saved"]["records"].append(row)
+            write_json(build/"records.json",src)
+            write_json(build/"state.json",{"internal":True})
+            publish(Path("frontend"),build,out,config=cfg,runtime={"consecutive_failures":0})
+            names={p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+            self.assertEqual(names,set(ASSETS)|DATA.keys()|{"data/dates.json","data/public_config.json","data/status.json","data/1970-01-01.json"})
+            manifest=json.loads((out/"data/dates.json").read_text())
+            for name,digest in manifest["hashes"].items():
+                buf=(out/"data"/(name+".json")).read_bytes()
+                self.assertEqual(hashlib.sha256(buf).hexdigest(),digest)
+                self.assertEqual(json.loads(buf)["snapshot"],manifest["snapshot"])
+            self.assertFalse(any(b'do not publish' in path.read_bytes() for path in out.rglob("*.json")))
+            row["date"]="1970-01-02";write_json(build/"records.json",src)
             with self.assertRaises(ValueError):
-                publish(Path("frontend"), build, root / "other")
+                publish(Path("frontend"),build,root/"invalid",config=cfg,runtime={"consecutive_failures":0})
+            (build/"records.json").unlink()
+            (build/"records.json").symlink_to(build/"state.json")
+            with self.assertRaises(ValueError):
+                publish(Path("frontend"),build,root/"other",config=cfg,runtime={"consecutive_failures":0})
+
+    def test_empty_snapshot_stable_and_excludes_source_config(self):
+        cfg,src=fixture()
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);write_json(root/"build/records.json",src)
+            for dest in ("one","two"):
+                publish(Path("frontend"),root/"build",root/dest,config=cfg,runtime={"consecutive_failures":0})
+            a=(root/"one/data/dates.json").read_bytes()
+            self.assertEqual(a,(root/"two/data/dates.json").read_bytes())
+            self.assertEqual(json.loads(a)["dates"],[])
+            self.assertNotIn("api_url",(root/"one/data/public_config.json").read_text())

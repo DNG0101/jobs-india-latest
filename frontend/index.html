@@ -1,8 +1,14 @@
 <!doctype html>
 <html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Remote jobs in India</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="./favicon.svg"></head><body><main><h1>Remote jobs in India</h1>
-<section aria-label="Browse records"><label>Dataset<select id="source"></select></label><label>Scrape date<select id="day"></select></label></section>
-<p id="status" role="status">Loading records…</p><p id="credit"></p><ol id="list"></ol>
-<section aria-label="Copy serial range"><label>From serial<input id="first" type="number" min="1" step="1"></label><label>To serial<input id="last" type="number" min="1" step="1"></label><button id="copy" disabled>Copy range</button></section>
-<p id="feedback" role="status"></p><textarea id="fallback" aria-label="Select and copy this text" hidden readonly></textarea>
-</main><script type="module" src="./app.js"></script></body></html>
+<title>Latest Job Updates</title><link rel="icon" href="./favicon.svg"><link rel="stylesheet" href="./style.css"></head>
+<body><main><header><div><h1 id="title">Latest Job Updates</h1><p id="pub" role="status">Loading publication…</p></div>
+<label>Dataset<select id="source" disabled></select></label></header>
+<p id="alert" role="status" hidden></p>
+<section class="metrics" aria-label="Availability"><div><span id="totalLabel">Total available jobs</span><strong id="total">—</strong><span id="allDates"></span></div><div><span>Available serial range</span><strong id="range">—</strong></div><div><span>Last successful scrape · IST</span><strong id="lastUpdate">—</strong></div></section>
+<section class="panel"><div class="dayhead"><h2 id="dateTitle">Records by date</h2><span id="today">Today · IST</span></div>
+<nav id="days" aria-label="Select a scrape date"></nav>
+<div id="tools"><label>From S.No.<input id="first" type="number" min="1" step="1" inputmode="numeric"></label><label>To S.No.<input id="last" type="number" min="1" step="1" inputmode="numeric"></label>
+<button id="copy" disabled>Copy</button><span id="selection" aria-live="polite"></span></div>
+<p id="feedback" role="status"></p><textarea id="fallback" aria-label="Text to copy" hidden readonly></textarea>
+<p id="empty" role="status">Loading records…</p><div id="scroll" tabindex="0" aria-label="Scrollable records table" hidden><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></section>
+<footer id="credit"></footer></main><script type="module" src="./app.js"></script></body></html>
