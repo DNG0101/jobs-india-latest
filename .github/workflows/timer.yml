@@ -11,7 +11,7 @@ on:
 env:
   # Source format: YYYY-MM-DD HH:MM:SS (no offset). Compare recorded dates with today in India.
   discovered_on: "2" # 1 = today, 2 = today and yesterday.
-  previous_clear: "true" # true = replace, false = append unique URLs for this search.
+  previous_clear: "false" # true = replace, false = append unique URLs for this search.
   WORKING: "on" # Set to "off" to pause scraping.
 
 permissions:
