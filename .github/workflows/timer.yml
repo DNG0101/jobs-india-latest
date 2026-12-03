@@ -9,6 +9,8 @@ on:
     paths: ['website/url.txt', 'scripts/collect_india.py', '.github/workflows/timer.yml']
 
 env:
+  # Source format: YYYY-MM-DD HH:MM:SS (no offset). Compare recorded dates with today in India.
+  discovered_on: "2" # 1 = today, 2 = today and yesterday.
   WORKING: "on" # Set to "off" to pause scraping.
 
 permissions:

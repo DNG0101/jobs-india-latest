@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/pages.yml', 'website/url.txt', 'site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
+    paths: ['.github/workflows/timer.yml', '.github/workflows/pages.yml', 'website/url.txt', 'site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
   workflow_call:
     inputs:
       collect_live:
@@ -28,6 +28,13 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      - name: Export discovery window for the jobs page
+        run: |
+          ruby -ryaml -rjson -e '
+            days = Integer(YAML.load_file(".github/workflows/timer.yml").fetch("env").fetch("discovered_on").to_s, 10)
+            abort "discovered_on must be positive" unless days.positive?
+            File.write("site/date-window.json", JSON.generate({discovered_on: days}))
+          '
       - name: Publish only the current search snapshot
         shell: bash
         run: |

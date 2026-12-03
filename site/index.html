@@ -7,16 +7,31 @@ body{margin:0;background:#f6f7f4;color:#182e27;font:1rem/1.6 system-ui,sans-seri
 <script type="module">
 const status = document.querySelector('#status');
 try {
-  const response = await fetch('./direct-jobs.json', { cache: 'no-store' });
-  if (!response.ok) throw new Error();
-  const jobs = await response.json();
+  async function readJson(path) {
+    const response = await fetch(path, { cache: 'no-store' });
+    if (!response.ok) throw new Error();
+    return response.json();
+  }
+  const [rows, config] = await Promise.all([readJson('./direct-jobs.json'), readJson('./date-window.json')]);
+  const days = config.discovered_on;
+  if (!Number.isSafeInteger(days) || days < 1) throw new Error();
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+  const todayNumber = Date.parse(today + 'T00:00:00Z') / 86400000;
+  const jobs = rows.filter(job => {
+    const match = /^(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}$/.exec(job.discovered_on);
+    if (!match) return false;
+    const age = todayNumber - Date.parse(match[1] + 'T00:00:00Z') / 86400000;
+    return age >= 0 && age < days;
+  });
   const list = document.querySelector('#jobs');
   for (const job of jobs) {
     const item = document.createElement('li');
     const heading = document.createElement('h2');
     heading.textContent = job.title;
     item.append(heading);
-    for (const [label, value] of [['Company', job.company_name], ['Location', job.locations], ['Seniority', job.seniority], ['Job type', job.job_type], ['Skills', job.skills]]) {
+    for (const [label, value] of [['Company', job.company_name], ['Location', job.locations], ['Discovered', job.discovered_on], ['Seniority', job.seniority], ['Job type', job.job_type], ['Skills', job.skills]]) {
       const line = document.createElement('p');
       line.textContent = label + ': ' + (Array.isArray(value) ? value.join(', ') : value || 'Unspecified');
       item.append(line);
@@ -30,7 +45,7 @@ try {
     }
     list.append(item);
   }
-  status.textContent = jobs.length ? jobs.length + (jobs.length === 1 ? ' job' : ' jobs') : '0 jobs for the current search.';
+  status.textContent = jobs.length ? jobs.length + (jobs.length === 1 ? ' job' : ' jobs') : '0 jobs within the configured discovery window.';
 } catch {
   status.textContent = 'The listings could not be loaded. Refresh to try again.';
 }
