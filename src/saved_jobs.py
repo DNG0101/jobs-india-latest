@@ -81,7 +81,8 @@ def main():
                 jobs[job["url"]] = job
                 first_seen.setdefault(job["url"], int(timestamp))
         previous = tree
-    Path("site/direct-jobs.json").write_text(json.dumps(list(jobs.values()), ensure_ascii=False, indent=2) + "\n")
+    Path("build").mkdir(exist_ok=True)
+    Path("build/direct-jobs.json").write_text(json.dumps(list(jobs.values()), ensure_ascii=False, indent=2) + "\n")
     if os.getenv("SAVED_TIMES"):
         Path(os.environ["SAVED_TIMES"]).write_text(json.dumps(first_seen))
     print(f"Prepared {len(jobs)} jobs. previous_clear={str(replace).lower()}")

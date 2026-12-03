@@ -1,0 +1,8 @@
+# Implemented sections
+
+| Section | Implementation | Verification |
+| --- | --- | --- |
+| 1–3. GitHub-only collection and publishing | src/, data/state.json, frontend/, timer.yml and pages.yml | Lifecycle unit tests, Firefox copy-range test, Pages deployment |
+| 4. Zero-expenditure controls | Public runner guards, src/budget.py and API request allowance | tests/unit/test_limits.py and hosted budget checks |
+| 5. Technology stack | Python standard library, indexed checkpoint, browser APIs, pinned Actions | Unit tests, Firefox test and workflow logs |
+| 6. Repository architecture | Separated source, frontend, configuration, durable state and generated deployment; standalone read-only tests | tests/integration/test_publication.py verifies exact deployed filenames and symlink rejection |

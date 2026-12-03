@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['website/url.txt', 'scripts/collect_india.py', 'scripts/platform_run.py', 'website/platform.json', '.github/workflows/timer.yml']
+    paths: ['website/url.txt', 'src/main.py', 'src/remotive.py', 'src/config.py', 'src/extractor.py', 'src/api_client.py', 'src/state.py', 'website/platform.json', '.github/workflows/timer.yml']
 
 env:
   # Source format: YYYY-MM-DD HH:MM:SS (no offset). Compare recorded dates with today in India.

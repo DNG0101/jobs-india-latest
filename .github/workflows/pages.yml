@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/pages.yml', 'website/search-response.json', 'scripts/prepare_direct_jobs.py', 'scripts/budget.py', 'tests/**', 'site/**']
+    paths: ['.github/workflows/pages.yml', 'website/search-response.json', 'src/saved_jobs.py', 'src/budget.py', 'src/publisher.py', 'tests/**', 'frontend/**']
   workflow_call:
     inputs:
       collect_live:
@@ -34,7 +34,7 @@ jobs:
       - name: Test the pipeline
         run: |
           /usr/bin/python3.12 -m unittest discover -s tests -v
-          /usr/bin/python3.12 tests/browser_check.py
+          /usr/bin/python3.12 tests/frontend/browser_check.py
       - name: Read runtime settings
         run: |
           ruby -ryaml -rjson -e '
@@ -43,12 +43,13 @@ jobs:
             abort "Invalid discovery window" unless days.positive?
             mode=env.fetch("previous_clear").to_s
             abort "Invalid previous_clear" unless %w[true false].include?(mode)
-            File.write("site/date-window.json",JSON.generate({discovered_on:days}))
+            Dir.mkdir("build") unless Dir.exist?("build")
+            File.write("build/date-window.json",JSON.generate({discovered_on:days}))
             File.open(ENV.fetch("GITHUB_ENV"),"a"){|f| f.puts "PREVIOUS_CLEAR=#{mode}"}'
       - name: Prepare saved listings
         env:
           SAVED_TIMES: ${{ runner.temp }}/saved-times.json
-        run: /usr/bin/python3.12 scripts/prepare_direct_jobs.py
+        run: /usr/bin/python3.12 -m src.saved_jobs
       - name: Process records and expire old entries
         id: process
         env:
@@ -59,16 +60,17 @@ jobs:
         run: |
           args=()
           if [[ "$LIVE" == "true" ]]; then args+=(--live); fi
-          /usr/bin/python3.12 scripts/platform_run.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          /usr/bin/python3.12 -m src.main "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Package site and check repository budgets
         id: budget
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar --format=posix -cf "$RUNNER_TEMP/artifact.tar" -C site .
+          /usr/bin/python3.12 -m src.publisher
+          tar --format=posix -cf "$RUNNER_TEMP/artifact.tar" -C dist .
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/inventory.json"
           repo_kib=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.size')
-          /usr/bin/python3.12 scripts/budget.py "$repo_kib" "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/artifact.tar" "$RUNNER_TEMP/source-response.json" >> "$GITHUB_OUTPUT"
+          /usr/bin/python3.12 -m src.budget "$repo_kib" "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/artifact.tar" "$RUNNER_TEMP/source-response.json" >> "$GITHUB_OUTPUT"
       - name: Persist state before deployment
         run: |
           git add -- data/state.json

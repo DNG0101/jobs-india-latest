@@ -1,0 +1,2 @@
+-r requirements.txt
+# Tests use unittest and the runner-provided Firefox.

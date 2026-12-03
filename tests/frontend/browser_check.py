@@ -13,7 +13,8 @@ from pathlib import Path
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
-    shutil.copy("site/app.js", root)
+    for asset in ("app.js", "style.css", "favicon.svg"):
+        shutil.copy(Path("frontend") / asset, root)
     day = datetime.now(timezone.utc).date().isoformat()
     rows = [{"serial": n, "day": day, "expires": int(time.time()) + 300,
              "fields": {"title": title, "discovered_on": day}} for n, title in [(1, "A"), (3, "B")]]
@@ -34,7 +35,7 @@ with tempfile.TemporaryDirectory() as temp:
       get('first').value = 3; await get('copy').onclick(); check(copied === '3. B');
       await fetch('/passed', {method:'POST'});
     </script>"""
-    (root / "index.html").write_text(Path("site/index.html").read_text().replace("</body>", test + "</body>"))
+    (root / "index.html").write_text(Path("frontend/index.html").read_text().replace("</body>", test + "</body>"))
     passed = threading.Event()
 
     class ResultHandler(SimpleHTTPRequestHandler):

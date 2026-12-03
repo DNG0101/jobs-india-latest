@@ -56,3 +56,9 @@ The Python 3.12 application uses standard-library JSON, SHA-256, zoneinfo, urlli
 All imported Actions are pinned to full commit SHAs: checkout provides source history, configure-pages reads deployment settings, upload-artifact transports the tar and optional source response, and deploy-pages publishes it. The operating system, system Python 3.12, Git, tar, Ruby/Psych (workflow YAML), GitHub CLI (artifact inventory), and Firefox (headless UI test) are provided by the standard Ubuntu 24.04 runner. GitHub patches these image components; the workflow pins the OS series and Python minor and inherits image security updates. Review action SHAs on upgrade.
 
 [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) · [Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) · [Remotive access conditions](https://github.com/remotive-com/remote-jobs-api)
+
+## Repository guide
+
+The Python package is in `src/`, browser source is in `frontend/`, and Actions deploys only a freshly assembled `dist/`. The public root and legacy `/site/` addresses remain available. The **Test JSON platform** workflow runs checks independently of collection or publication. The existing **Publish jobs to Pages** workflow also serves as manual deployment recovery.
+
+[Architecture and state](docs/architecture.md) · [Configuration](docs/configuration.md) · [Integrations](integrations/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Recovery](docs/recovery.md) · [Security](docs/security.md) · [Requirements and verification](docs/requirements-traceability.md)

@@ -1,10 +1,7 @@
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import budget
-from platform_run import allow_request
+from src import budget
+from src.api_client import allow_request
 
 
 class Limits(unittest.TestCase):
