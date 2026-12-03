@@ -7,7 +7,7 @@ body{margin:0;background:#f6f7f4;color:#182e27;font:1rem/1.6 system-ui,sans-seri
 <script type="module">
 const status = document.querySelector('#status');
 try {
-  const response = await fetch('./direct-jobs.json');
+  const response = await fetch('./direct-jobs.json', { cache: 'no-store' });
   if (!response.ok) throw new Error();
   const jobs = await response.json();
   const list = document.querySelector('#jobs');
@@ -30,7 +30,7 @@ try {
     }
     list.append(item);
   }
-  status.textContent = jobs.length ? jobs.length + (jobs.length === 1 ? ' job' : ' jobs') : 'No public listings match the current filters.';
+  status.textContent = jobs.length ? jobs.length + (jobs.length === 1 ? ' job' : ' jobs') : '0 jobs for the current search.';
 } catch {
   status.textContent = 'The listings could not be loaded. Refresh to try again.';
 }

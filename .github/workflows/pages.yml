@@ -2,7 +2,7 @@ name: Publish jobs to Pages
 on:
   push:
     branches: [main]
-    paths: ['site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
+    paths: ['website/url.txt', 'site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
   workflow_call:
     inputs:
       collect_live:
@@ -23,6 +23,23 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Publish only the current search snapshot
+        shell: bash
+        run: |
+          set -eu
+          source_revision=$(git log -1 --format=%H -- website/url.txt)
+          snapshot_revision=$(git log -1 --format=%H -- site/direct-jobs.json)
+          if [[ -z "$source_revision" || -z "$snapshot_revision" ]]; then
+            echo "::error::Cannot determine the search and snapshot revisions."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$source_revision" "$snapshot_revision"; then
+            echo '[]' > site/direct-jobs.json
+            echo 'Previous search cleared. Waiting for direct listings for the updated URL.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Save full response and extract matching jobs
         if: inputs.collect_live
         env:
