@@ -16,7 +16,9 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Collect live India jobs
+      - name: Save full response and extract matching jobs
+        env:
+          REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/remotive-response.json
         shell: bash
         run: |
           python3 scripts/collect_india.py
@@ -30,6 +32,13 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
               print(f"Listings prepared for Pages: {len(rows)}", file=summary)
           PY
+      - name: Retain the unfiltered public API response
+        uses: actions/upload-artifact@v4
+        with:
+          name: remotive-response-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/remotive-response.json
+          retention-days: 7
+          if-no-files-found: error
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

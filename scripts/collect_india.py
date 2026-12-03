@@ -1,11 +1,12 @@
 """Publish matching jobs from Remotive’s public API."""
 import json
+import os
 import re
 import ssl
 import sys
 import time
 from http.client import IncompleteRead, RemoteDisconnected
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
@@ -86,18 +87,26 @@ def read_feed(endpoint):
             raise SystemExit("Feed requires verification. Collection stopped.")
         if response.headers.get_content_type() == "text/html":
             raise SystemExit("Feed returned a web page instead of job data.")
-        try:
-            return json.load(response)
-        except (ValueError, UnicodeError):
-            raise SystemExit("Feed returned invalid JSON.") from None
+        return response.read()
 
+
+def extract_snapshot(path, settings):
+    with path.open("rb") as saved:
+        payload = json.load(saved)
+    jobs = collect(payload, *settings)
+    if payload.get("total-job-count", len(payload["jobs"])) != len(payload["jobs"]):
+        raise ValueError("Saved response contains fewer rows than the unfiltered feed reports")
+    return jobs, len(payload["jobs"])
 
 
 def main():
     settings = search_settings()
-    payload = fetch("https://remotive.com/api/remote-jobs")
-    jobs = collect(payload, *settings)
-    total = len(payload["jobs"])
+    with TemporaryDirectory() as scratch:
+        snapshot = Path(os.environ.get("REMOTIVE_RESPONSE_PATH", Path(scratch) / "response.json"))
+        body = fetch("https://remotive.com/api/remote-jobs")
+        snapshot.write_bytes(body)
+        print(f"Saved {len(body)} bytes from the public API before filtering.")
+        jobs, total = extract_snapshot(snapshot, settings)
     destination = Path("site/jobs.json")
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent, delete=False) as draft:
         temporary = Path(draft.name)
