@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['website/url.txt', 'scripts/collect_india.py', '.github/workflows/timer.yml']
+    paths: ['website/url.txt', 'scripts/collect_india.py', 'scripts/platform_run.py', 'website/platform.json', '.github/workflows/timer.yml']
 
 env:
   # Source format: YYYY-MM-DD HH:MM:SS (no offset). Compare recorded dates with today in India.
@@ -15,7 +15,7 @@ env:
   WORKING: "on" # Set to "off" to pause scraping.
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -42,3 +42,4 @@ jobs:
     needs: settings
     if: needs.settings.outputs.ready == 'true'
     uses: ./.github/workflows/pages.yml
+    secrets: inherit

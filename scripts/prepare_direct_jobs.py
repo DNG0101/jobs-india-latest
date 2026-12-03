@@ -1,11 +1,12 @@
 """Rebuild the deployed list from direct-job snapshots on main's first-parent history."""
 import json
 import subprocess
+import os
 from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from pathlib import Path
 
-import yaml
+
 
 SOURCE = "website/url.txt"
 SNAPSHOT = "website/search-response.json"
@@ -19,7 +20,9 @@ def git(*args):
 def replace_mode(blob):
     if not blob:
         return True
-    settings = yaml.safe_load(git("cat-file", "blob", blob)).get("env", {})
+    settings = json.loads(subprocess.check_output(
+        ["ruby", "-ryaml", "-rjson", "-e", 'puts JSON.generate(YAML.safe_load(STDIN.read).fetch("env", {}))'],
+        input=git("cat-file", "blob", blob), text=True))
     value = str(settings.get("previous_clear", True)).lower()
     if value not in {"true", "false"}:
         raise ValueError("previous_clear must be true or false")
@@ -48,12 +51,14 @@ def matching_jobs(payload):
 
 def main():
     paths = [SOURCE, SNAPSHOT, CONFIG]
-    commits = git("rev-list", "--first-parent", "--reverse", "HEAD", "--", *paths)
+    commits = git("rev-list", "--timestamp", "--first-parent", "--reverse", "HEAD", "--", *paths)
     jobs = {}
+    first_seen = {}
     previous = {}
     active_snapshot = None
     replace = True
-    for commit in commits.splitlines():
+    for revision in commits.splitlines():
+        timestamp, commit = revision.split()
         tree = {}
         for entry in git("ls-tree", "-r", commit, "--", *paths).splitlines():
             metadata, path = entry.split("\t", 1)
@@ -63,6 +68,7 @@ def main():
             replace = replace_mode(tree.get(CONFIG))
         if tree.get(SOURCE) != previous.get(SOURCE) or SNAPSHOT not in tree:
             jobs.clear()
+            first_seen.clear()
             active_snapshot = None
         snapshot_changed = tree.get(SNAPSHOT) != previous.get(SNAPSHOT)
         if snapshot_changed and SOURCE in tree:
@@ -73,8 +79,11 @@ def main():
                 jobs.clear()
             for job in matching_jobs(batch):
                 jobs[job["url"]] = job
+                first_seen.setdefault(job["url"], int(timestamp))
         previous = tree
     Path("site/direct-jobs.json").write_text(json.dumps(list(jobs.values()), ensure_ascii=False, indent=2) + "\n")
+    if os.getenv("SAVED_TIMES"):
+        Path(os.environ["SAVED_TIMES"]).write_text(json.dumps(first_seen))
     print(f"Prepared {len(jobs)} jobs. previous_clear={str(replace).lower()}")
 
 

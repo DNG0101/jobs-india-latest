@@ -1,0 +1,19 @@
+{
+  "timezone": "Asia/Kolkata",
+  "live": {
+    "name": "Public Remotive jobs",
+    "url": "https://remotive.com/api/remote-jobs",
+    "adapter": "remotive",
+    "attribution": "Source: Remotive",
+    "records_path": "jobs",
+    "fields": {"title":"title", "company":"company_name", "location":"candidate_required_location", "skills":"skills", "job_type":"job_type", "url":"url"},
+    "identity": ["url"],
+    "copy_template": "{serial}. {title}\nCompany: {company}\nLocation: {location}\n{url}"
+  },
+  "saved": {
+    "name": "Saved direct jobs",
+    "fields": {"title":"title", "company":"company_name", "location":"locations", "skills":"skills", "seniority":"seniority", "job_type":"job_type", "discovered_on":"discovered_on", "url":"url"},
+    "identity": ["url"],
+    "copy_template": "{serial}. {title}\nCompany: {company}\nLocation: {location}\n{url}"
+  }
+}

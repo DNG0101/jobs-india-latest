@@ -3,14 +3,14 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/prepare_direct_jobs.py', '.github/workflows/timer.yml', '.github/workflows/pages.yml', 'website/url.txt', 'site/site/index.html', 'website/search-response.json', 'site/index.html']
+    paths: ['.github/workflows/pages.yml', '.github/workflows/timer.yml', 'website/**', 'scripts/**', 'tests/**', 'site/**']
   workflow_call:
     inputs:
       collect_live:
         type: boolean
         default: true
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -20,6 +20,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -28,61 +29,59 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Export discovery window for the jobs page
+      - name: Test the pipeline
+        run: |
+          python3 -m unittest discover -s tests -v
+          node --input-type=module --check < site/app.js
+          python3 tests/browser_check.py
+      - name: Read runtime settings
         run: |
           ruby -ryaml -rjson -e '
-            days = Integer(YAML.load_file(".github/workflows/timer.yml").fetch("env").fetch("discovered_on").to_s, 10)
-            abort "discovered_on must be positive" unless days.positive?
-            File.write("site/date-window.json", JSON.generate({discovered_on: days}))
-          '
-      - name: Prepare direct listings for the current search
-        run: |
-          python3 -m venv "$RUNNER_TEMP/jobs-config-env"
-          "$RUNNER_TEMP/jobs-config-env/bin/pip" install --disable-pip-version-check PyYAML==6.0.3
-          "$RUNNER_TEMP/jobs-config-env/bin/python" scripts/prepare_direct_jobs.py
-          snapshot_commit=$(git log -1 --format=%h -- website/search-response.json)
-          count=$(python3 -c 'import json; print(len(json.load(open("site/direct-jobs.json"))))')
-          echo "Main page: $count unique saved jobs before date filtering. Search response last changed at $snapshot_commit." >> "$GITHUB_STEP_SUMMARY"
-      - name: Save full response and extract matching jobs
-        id: collect
-        if: inputs.collect_live
+            env=YAML.load_file(".github/workflows/timer.yml").fetch("env")
+            days=Integer(env.fetch("discovered_on").to_s,10)
+            abort "Invalid discovery window" unless days.positive?
+            mode=env.fetch("previous_clear").to_s
+            abort "Invalid previous_clear" unless %w[true false].include?(mode)
+            File.write("site/date-window.json",JSON.generate({discovered_on:days}))
+            File.open(ENV.fetch("GITHUB_ENV"),"a"){|f| f.puts "PREVIOUS_CLEAR=#{mode}"}'
+      - name: Prepare saved listings
         env:
-          REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/remotive-response.json
+          SAVED_TIMES: ${{ runner.temp }}/saved-times.json
+        run: python3 scripts/prepare_direct_jobs.py
+      - name: Process records and expire old entries
+        id: process
+        env:
+          SAVED_TIMES: ${{ runner.temp }}/saved-times.json
+          LIVE: ${{ inputs.collect_live }}
+          REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/source-response.json
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          args=()
+          if [[ "$LIVE" == "true" ]]; then args+=(--live); fi
+          python3 scripts/platform_run.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Persist state before deployment
+        run: |
+          git add -- data/state.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Checkpoint JSON publication state'
+            git push origin HEAD:main
+          fi
+      - name: Retain complete response
+        if: inputs.collect_live && steps.process.outputs.source_failed == 'false'
         shell: bash
         run: |
-          status=0
-          python3 scripts/collect_india.py || status=$?
-          if [[ "$status" == 75 ]]; then
-            echo "blocked=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::Source blocked. No fresh collection or deployment."
-            echo "Remotive declined this request. No fresh jobs were published. The next scheduled run can try again." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          if [[ -f "$RUNNER_TEMP/source-response.json" ]]; then
+            echo "RAW_AVAILABLE=true" >> "$GITHUB_ENV"
           fi
-          if [[ "$status" != 0 ]]; then exit "$status"; fi
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          rows = json.loads(Path("site/jobs.json").read_text())
-          if not isinstance(rows, list) or len({job["url"] for job in rows}) != len(rows):
-              raise ValueError("Expected a list of jobs with unique application URLs")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              print(f"Separate public API feed: {len(rows)} matches in jobs.json. These do not enter the main-page batch.", file=summary)
-          PY
-      - name: Retain the unfiltered public API response
-        if: inputs.collect_live && steps.collect.outputs.blocked != 'true'
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
+        if: env.RAW_AVAILABLE == 'true'
         with:
-          name: remotive-response-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/remotive-response.json
-          retention-days: 7
-          if-no-files-found: error
+          name: source-response-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/source-response.json
+          retention-days: 1
       - uses: actions/configure-pages@v5
-        if: steps.collect.outputs.blocked != 'true'
       - uses: actions/upload-pages-artifact@v3
-        if: steps.collect.outputs.blocked != 'true'
         with:
           path: site
       - id: deploy
-        if: steps.collect.outputs.blocked != 'true'
         uses: actions/deploy-pages@v4

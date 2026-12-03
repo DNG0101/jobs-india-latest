@@ -1,52 +1,10 @@
 <!doctype html>
 <html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Remote jobs in India</title>
-<style>
-body{margin:0;background:#f6f7f4;color:#182e27;font:1rem/1.6 system-ui,sans-serif}main{max-width:52rem;margin:auto;padding:3rem 1.2rem}h1{font-size:clamp(2rem,5vw,3.5rem);line-height:1.1}ol{padding-left:2rem}li{background:white;margin:1rem 0;padding:1rem 1.4rem;border:1px solid #cfdbd4;border-radius:.5rem}h2,p{margin:.3rem 0}a{overflow-wrap:anywhere;color:#075c47}
-</style></head><body><main><h1>Remote jobs in India</h1><p id="status" role="status">Loading jobs…</p><p>Saved search results from Remotive</p><ol id="jobs"></ol></main>
-<script type="module">
-const status = document.querySelector('#status');
-try {
-  async function readJson(path) {
-    const response = await fetch(path, { cache: 'no-store' });
-    if (!response.ok) throw new Error();
-    return response.json();
-  }
-  const [rows, config] = await Promise.all([readJson('./direct-jobs.json'), readJson('./date-window.json')]);
-  const days = config.discovered_on;
-  if (!Number.isSafeInteger(days) || days < 1) throw new Error();
-  const today = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
-  }).format(new Date());
-  const todayNumber = Date.parse(today + 'T00:00:00Z') / 86400000;
-  const jobs = rows.filter(job => {
-    const match = /^(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}$/.exec(job.discovered_on);
-    if (!match) return false;
-    const age = todayNumber - Date.parse(match[1] + 'T00:00:00Z') / 86400000;
-    return age >= 0 && age < days;
-  });
-  const list = document.querySelector('#jobs');
-  for (const job of jobs) {
-    const item = document.createElement('li');
-    const heading = document.createElement('h2');
-    heading.textContent = job.title;
-    item.append(heading);
-    for (const [label, value] of [['Company', job.company_name], ['Location', job.locations], ['Discovered', job.discovered_on], ['Seniority', job.seniority], ['Job type', job.job_type], ['Skills', job.skills]]) {
-      const line = document.createElement('p');
-      line.textContent = label + ': ' + (Array.isArray(value) ? value.join(', ') : value || 'Unspecified');
-      item.append(line);
-    }
-    const url = new URL(job.url);
-    if (['https:', 'http:'].includes(url.protocol)) {
-      const link = document.createElement('a');
-      link.href = url.href;
-      link.textContent = job.url;
-      item.append(link);
-    }
-    list.append(item);
-  }
-  status.textContent = jobs.length ? jobs.length + (jobs.length === 1 ? ' job' : ' jobs') : '0 jobs within the configured discovery window.';
-} catch {
-  status.textContent = 'The listings could not be loaded. Refresh to try again.';
-}
-</script></body></html>
+<title>Remote jobs in India</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f5;color:#17322b;font:1rem/1.55 system-ui,sans-serif}main{max-width:56rem;margin:auto;padding:2rem 1rem}h1{font-size:clamp(2rem,6vw,3.3rem);line-height:1.1}section,li{background:white;border:1px solid #cfdbd4;border-radius:.55rem;padding:1rem;margin:.7rem 0}section{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end}label{display:grid;gap:.2rem}input,select,button,textarea{font:inherit;padding:.45rem}input{width:6rem}button{background:#145b49;color:white;border:0;border-radius:.3rem;cursor:pointer}button:disabled{opacity:.55}ol{padding-left:2.5rem}a{color:#075c47;overflow-wrap:anywhere}p,h2{margin:.35rem 0}textarea{width:100%}
+</style></head><body><main><h1>Remote jobs in India</h1>
+<section aria-label="Browse records"><label>Dataset<select id="source"></select></label><label>Scrape date<select id="day"></select></label></section>
+<p id="status" role="status">Loading records…</p><p id="credit"></p><ol id="list"></ol>
+<section aria-label="Copy serial range"><label>From serial<input id="first" type="number" min="1" step="1"></label><label>To serial<input id="last" type="number" min="1" step="1"></label><button id="copy" disabled>Copy range</button></section>
+<p id="feedback" role="status"></p><textarea id="fallback" aria-label="Select and copy this text" hidden readonly></textarea>
+</main><script type="module" src="./app.js"></script></body></html>
