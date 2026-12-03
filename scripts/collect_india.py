@@ -72,9 +72,12 @@ def fetch(endpoint):
             status = error.code
             defer = error.headers.get("Retry-After") is not None
             challenge = error.headers.get("cf-mitigated") == "challenge"
+            trace_id = error.headers.get("cf-ray", "")
             error.close()
             if challenge or status == 403:
-                raise FeedAccessBlocked(f"Remotive declined the request (HTTP {status}).") from None
+                reason = "Verification requested" if challenge else "Access denied"
+                trace = f" Request ID: {trace_id}." if re.fullmatch(r"[a-zA-Z0-9-]{1,64}", trace_id) else ""
+                raise FeedAccessBlocked(f"{reason} by the public feed (HTTP {status}).{trace}") from None
             if defer or status not in {408, 429, 500, 502, 503, 504} or attempt == 2:
                 raise SystemExit(f"Feed returned HTTP {status}. Try again on a later run.") from None
         except (URLError, TimeoutError, IncompleteRead, RemoteDisconnected) as error:
@@ -86,7 +89,11 @@ def fetch(endpoint):
 
 
 def read_feed(endpoint):
-    with urlopen(Request(endpoint, headers={"Accept": "application/json"}), timeout=45) as response:
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "jobs-india-latest/1.0 (+https://github.com/DNG0101/jobs-india-latest; GitHub Actions)",
+    }
+    with urlopen(Request(endpoint, headers=headers), timeout=45) as response:
         if response.headers.get("cf-mitigated") == "challenge":
             raise FeedAccessBlocked("Remotive requested verification.")
         if response.headers.get_content_type() == "text/html":
