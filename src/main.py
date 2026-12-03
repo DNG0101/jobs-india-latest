@@ -21,7 +21,7 @@ def main(live):
     state = json.loads(STATE.read_text()) if STATE.exists() else {"version": 1, "sources": {}}
     if state["version"] != 1:
         raise ValueError("Unsupported state version")
-    scope = Path("webbuild/url.txt").read_text().strip()
+    scope = Path("website/url.txt").read_text().strip()
     output = {}
     failed = False
     run_id = os.getenv("GITHUB_RUN_ID", "")

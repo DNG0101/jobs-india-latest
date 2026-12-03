@@ -58,6 +58,7 @@ jobs:
           REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/source-response.json
           SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
         run: |
+          set -o pipefail
           args=()
           if [[ "$LIVE" == "true" ]]; then args+=(--live); fi
           /usr/bin/python3.12 -m src.main "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
