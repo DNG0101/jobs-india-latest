@@ -1,6 +1,6 @@
-"""Publish an India-filtered, paginated Remotive feed supplied for syndication."""
+"""Publish matching jobs from Remotive’s public API."""
 import json
-import os
+import re
 import ssl
 import sys
 import time
@@ -8,14 +8,14 @@ from http.client import IncompleteRead, RemoteDisconnected
 from tempfile import NamedTemporaryFile
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 
 SEARCH_FILE = Path(__file__).resolve().parents[1] / "website" / "url.txt"
 
 
-def search_settings(endpoint):
+def search_settings():
     url = SEARCH_FILE.read_text(encoding="utf-8").strip()
     parsed = urlsplit(url)
     if (parsed.scheme, parsed.netloc, parsed.path.rstrip("/")) != ("https", "remotive.com", "/remote-jobs"):
@@ -26,35 +26,36 @@ def search_settings(endpoint):
         raise ValueError("skillsOperator must be or or and")
     skills = {tag.strip().casefold() for value in query.get("skills", [])
               for tag in value.split(",") if tag.strip()}
-    if "{search_url}" in endpoint:
-        endpoint = endpoint.replace("{search_url}", quote(url, safe=""))
-    elif (query.get("location") != ["India"] or query.get("lang") != ["en"]
-          or query.keys() - {"location", "lang", "skills", "skillsOperator"}):
-        raise ValueError("Configure an export supporting {search_url} for this search scope")
-    return endpoint, skills, operator
+    location = query.get("location", ["India"])[0].strip().casefold()
+    if query.keys() - {"location", "lang", "skills", "skillsOperator"}:
+        raise ValueError("Unsupported search URL filters")
+    return location, skills, operator
 
 
-def collect(payload, selected_skills, operator):
+def collect(payload, location, skills, operator):
+    rows = payload["jobs"]
+    if not isinstance(rows, list) or payload.get("job-count", len(rows)) != len(rows):
+        raise ValueError("Incomplete public API response")
+    eligible = {location, "worldwide", "anywhere"}
+    if location == "india":
+        eligible.update({"asia", "south asia", "apac", "asia pacific", "asia-pacific"})
     jobs = {}
-    for result in payload["result"]["results"]:
-        for hit in result["hits"]:
-            if type(hit.get("is_blurred")) is not bool:
-                raise ValueError("Missing boolean is_blurred flag")
-            if not hit["is_blurred"]:
-                continue
-            fields = hit["_formatted"]
-            skills = fields["skills"]
-            if not isinstance(skills, list):
-                raise ValueError("Expected a list of skill tags")
-            tags = {skill.strip().casefold() for skill in skills}
-            if selected_skills and (selected_skills.isdisjoint(tags) if operator == "or" else not selected_skills <= tags):
-                continue
-            job = {key: fields[key] for key in
-                   ("title", "skills", "company_name", "seniority", "job_type", "url")}
-            url = urlsplit(job["url"])
-            if url.scheme not in ("https", "http") or not url.hostname:
-                raise ValueError("Invalid application URL")
-            jobs.setdefault(job["url"], job)
+    for row in rows:
+        regions = {v.strip().casefold() for v in re.split(r"[,;/|]", row["candidate_required_location"])}
+        if eligible.isdisjoint(regions):
+            continue
+        tags = row.get("tags") or []
+        if not isinstance(tags, list):
+            raise ValueError("Invalid job tags")
+        available = {tag.strip().casefold() for tag in tags}
+        if skills and (skills.isdisjoint(available) if operator == "or" else not skills <= available):
+            continue
+        url = urlsplit(row["url"])
+        if url.scheme != "https" or url.hostname not in {"remotive.com", "www.remotive.com"}:
+            raise ValueError("Invalid Remotive listing link")
+        job = {key: row[key] for key in ("title", "company_name", "url", "job_type", "candidate_required_location")}
+        job["skills"] = tags
+        jobs.setdefault(row["url"], job)
     return list(jobs.values())
 
 
@@ -92,55 +93,11 @@ def read_feed(endpoint):
 
 
 
-def collect_all(endpoint, selected_skills, operator, read=fetch):
-    jobs = {}
-    seen = set()
-    page = 0
-    while True:
-        payload = read(endpoint.replace("{page}", str(page)))
-        results = payload["result"]["results"]
-        if not isinstance(results, list) or not results:
-            raise ValueError("Missing result set")
-        for result in results:
-            if not isinstance(result, dict) or not isinstance(result.get("hits"), list):
-                raise ValueError("Invalid feed results")
-            for key in ("page", "nbPages", "nbHits"):
-                if key in result and (type(result[key]) is not int or result[key] < 0):
-                    raise ValueError("Invalid pagination metadata")
-        if page == 0:
-            groups = [(r.get("nbPages", 1), r.get("nbHits", len(r["hits"]))) for r in results]
-            if len(groups) > 1 and any(pages > 1 for pages, _ in groups):
-                raise ValueError("Configure the export for a single paginated India search")
-            pages = max(count for count, _ in groups)
-            total = sum(count for _, count in groups)
-            if pages > 1 and "{page}" not in endpoint:
-                raise ValueError("Include {page} in the paginated export URL")
-        if [(r.get("nbPages", 1), r.get("nbHits", len(r["hits"]))) for r in results] != groups:
-            raise ValueError("Search totals changed during collection. Retry the run.")
-        for result in results:
-            if result.get("page", 0) != page:
-                raise ValueError("Export returned an unexpected page")
-            for hit in result["hits"]:
-                source_id = hit["id"]
-                if type(source_id) not in (str, int) or not str(source_id).strip():
-                    raise ValueError("Missing job ID")
-                seen.add(str(source_id))
-        for job in collect(payload, selected_skills, operator):
-            jobs.setdefault(job["url"], job)
-        page += 1
-        if page >= pages:
-            break
-    if len(seen) != total:
-        raise ValueError("Unique source IDs do not match the reported total. Keeping previous deployment.")
-    return list(jobs.values()), total
-
-
 def main():
-    endpoint = os.environ.get("REMOTIVE_INDIA_EXPORT_URL", "")
-    if urlsplit(endpoint).scheme != "https":
-        raise SystemExit("Configure REMOTIVE_INDIA_EXPORT_URL with the authorized HTTPS export URL.")
-    endpoint, skills, operator = search_settings(endpoint)
-    jobs, total = collect_all(endpoint, skills, operator)
+    settings = search_settings()
+    payload = fetch("https://remotive.com/api/remote-jobs")
+    jobs = collect(payload, *settings)
+    total = len(payload["jobs"])
     destination = Path("site/jobs.json")
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent, delete=False) as draft:
         temporary = Path(draft.name)

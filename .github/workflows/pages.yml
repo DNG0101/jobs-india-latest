@@ -1,9 +1,6 @@
 name: Publish jobs to Pages
 on:
   workflow_call:
-    secrets:
-      REMOTIVE_INDIA_EXPORT_URL:
-        required: true
 permissions:
   contents: read
   pages: write
@@ -20,8 +17,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Collect live India jobs
-        env:
-          REMOTIVE_INDIA_EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
         shell: bash
         run: |
           python3 scripts/collect_india.py

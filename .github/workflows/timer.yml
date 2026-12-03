@@ -1,11 +1,8 @@
 name: Jobs scraper timer
 on:
-  # UTC. Default: every 3 hours at minute 7.
-  # Every 15 minutes: '*/15 * * * *'
-  # Every 30 minutes: '*/30 * * * *'
-  # Every 4 hours: '7 */4 * * *'
+  # UTC. Every six hours, four scheduled API requests per day.
   schedule:
-    - cron: '7 */3 * * *'
+    - cron: '7 */6 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -27,22 +24,13 @@ jobs:
       ready: ${{ steps.config.outputs.ready }}
     steps:
       - id: config
-        name: Check switch and live feed readiness
-        env:
-          EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
+        name: Check scraping switch
         shell: bash
         run: |
           ready=false
           case "$WORKING" in
             off) reason="Paused by WORKING=off." ;;
-            on)
-              if [[ "$EXPORT_URL" =~ ^https://[^/[:space:]]+(/[^[:space:]]*)?$ ]]; then
-                ready=true
-                reason="Live collection enabled."
-              else
-                reason="Blocked: configure REMOTIVE_INDIA_EXPORT_URL with a compatible HTTPS feed. No scrape or deployment."
-                echo "::warning::$reason"
-              fi ;;
+            on) ready=true; reason="Public API collection enabled." ;;
             *) echo "::error::WORKING must be on or off"; exit 1 ;;
           esac
           echo "ready=$ready" >> "$GITHUB_OUTPUT"
@@ -51,5 +39,3 @@ jobs:
     needs: settings
     if: needs.settings.outputs.ready == 'true'
     uses: ./.github/workflows/pages.yml
-    secrets:
-      REMOTIVE_INDIA_EXPORT_URL: ${{ secrets.REMOTIVE_INDIA_EXPORT_URL }}
