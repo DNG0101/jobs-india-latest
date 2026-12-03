@@ -12,7 +12,8 @@ from . import batches, scheduler
 from .checkpoint import checkpoint
 from .api_client import fetch_configured
 from .config import load_config
-from .extractor import configured_rows, digest, project
+from .reverse_batch import ReverseBatch
+from .extractor import project_response, digest, project
 from .saved_jobs import read_saved_batch
 from .state import STATE, TTL, ingest, write_json
 
@@ -56,24 +57,28 @@ def main(live=False):
         scope=src["search_url"] if saved or src["adapter"]=="remotive" else ""
         legacy=digest([scope,None if saved else src["api_url"],["url"],SAVED_FIELDS if saved else e["fields"],None if saved else e["records_path"]])
         key=legacy if saved else digest([legacy,src["source_id"],src["method"],src["query_parameters"],src["request_body"],e["identity_fields"],c["deduplication"]["identifier_priority"]])
+        if not saved and e["record_structure"] not in ("auto","array"):
+            key=digest([key,e["record_structure"]])
         bucket=state["sources"].get(name)
         if live and bucket and bucket["scope"]==legacy:
             bucket["scope"]=key
-        if bucket is None or (live and bucket["scope"]!=key):
+        if bucket is None:
             bucket=state["sources"][name]={"scope":key,"seen":{},"counters":{},"records":{}}
         ingest(bucket,[],now,zone)
+        # Switch scopes only after the replacement input passes structural validation.
+        target=bucket if bucket["scope"]==key else {"scope":key,"seen":{},"counters":{},"records":{}}
         options={"start":c["serial_number"]["start"],"update":c["deduplication"]["update_existing_records"]}
         if saved and live:
             try:
                 rows,timestamps=read_saved_batch()
-                projected=project(rows,{"identity":["url"],"fields":SAVED_FIELDS})
+                projected=project(rows,{"identity":["url"],"fields":SAVED_FIELDS},reverse=False)
             except (OSError,ValueError,TypeError,KeyError,subprocess.CalledProcessError) as exc:
                 print(f"::warning::Saved snapshot unavailable ({type(exc).__name__}); keeping its checkpoint.")
             else:
+                bucket=state["sources"][name]=target
                 ingest(bucket,projected,now,zone,replace=True,timestamps=timestamps,**options)
         elif live:
             try:
-                batch,invalid=configured_rows(fetch_configured(src,c["safety"]),c)
                 def persist_partial():
                     integrity(state)
                     s.update(partial=True,pending_publication=True,last_processed=int(time.time()))
@@ -81,18 +86,24 @@ def main(live=False):
                     write_json(scheduler.PATH,s)
                     if os.environ.get("GITHUB_ACTIONS")=="true":
                         checkpoint()
-                batches.apply(bucket,batch,int(time.time()),zone,options,c,
-                              e["previous_clear"] and not invalid,persist_partial)
-                s["partial"]=bool(invalid)
-                print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
+                with ReverseBatch() as batch:
+                    invalid=fetch_configured(src,c["safety"],lambda file: project_response(file,c,batch))
+                    bucket=state["sources"][name]=target
+                    batches.apply(bucket,batch,int(time.time()),zone,options,c,
+                                  e["previous_clear"] and not invalid,persist_partial)
+                    s["partial"]=bool(invalid)
+                    print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
             except (ValueError,KeyError,IndexError,TypeError,OSError,URLError,http.client.HTTPException,RecursionError) as exc:
                 failed=True
                 print(f"::warning::Source attempt failed ({type(exc).__name__}); keeping unexpired records.")
             scheduler.finish(c,s,not failed,int(time.time()))
         records=sorted(bucket["records"].values(),key=lambda r:(r["day"],r["serial"]))
         output[name]={"name":"Saved direct jobs" if saved else c["application"]["name"],"attribution":"Remotive" if saved else src["attribution"],"records":records,
+                      "columns":list(SAVED_FIELDS if saved else e["fields"]),
                       "dates":sorted({r["day"] for r in records})}
         rows=[dict(r["fields"],company_name=r["fields"].get("company"),**{("locations" if saved else "candidate_required_location"):r["fields"].get("location")}) for r in records]
+        if not saved and src["adapter"]=="generic":
+            rows=[r["fields"] for r in records]
         write_json("build/"+("direct-jobs.json" if saved else "jobs.json"),rows)
         print(f"{name}: {len(records)} unexpired records")
     output.update(default_dataset="saved" if src["adapter"]=="remotive" else "live",timezone=c["application"]["timezone"],

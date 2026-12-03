@@ -1,7 +1,12 @@
 const el = id => document.getElementById(id);
-const text = value => Array.isArray(value) ? value.join(', ') : String(value ?? '');
+const text = value => Array.isArray(value) ? value.map(text).join(', ') :
+  value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
 let data, windowDays, shown = [], signature = '', previousToday = '', busy = false;
 
+function columns(record) {
+  const configured = data[el('source').value].columns || Object.keys(record.fields);
+  return configured.filter(name => Object.hasOwn(record.fields, name));
+}
 function dayAt(ms) {
   return new Intl.DateTimeFormat('en-CA', {timeZone: data.timezone, year:'numeric', month:'2-digit', day:'2-digit'}).format(ms);
 }
@@ -50,7 +55,8 @@ function render(reset = false) {
   for (const r of shown) {
     const item = document.createElement('li');
     item.value = r.serial;
-    for (const [name,value] of Object.entries(r.fields)) {
+    for (const name of columns(r)) {
+      const value = r.fields[name];
       if (!text(value)) continue;
       if ((name === 'url' || name.endsWith('_url')) && /^https?:\/\//i.test(value)) {
         const a = document.createElement('a'); a.href=value; a.textContent=value; item.append(a);
@@ -75,7 +81,8 @@ function stamp(seconds) {
   return new Intl.DateTimeFormat(undefined,{timeZone:data.timezone,dateStyle:'medium',timeStyle:'short'}).format(seconds*1000);
 }
 function format(record, c) {
-  const values=Object.entries(record.fields).map(([key,v])=>{
+  const values=columns(record).map(key=>{
+    const v=record.fields[key];
     let val=text(v);
     if(c.normalize_embedded_newlines) val=val.replace(/[\r\n]+/g,' ');
     return c.include_column_names?key+c.key_value_separator+val:val;
@@ -91,7 +98,7 @@ el('copy').onclick = async () => {
     el('feedback').textContent='Enter a valid serial range containing visible records.';return;
   }
   const lines=selected.map(r=>format(r,c));
-  if(c.include_separate_header) lines.unshift(Object.keys(selected[0].fields).join(c.field_separator));
+  if(c.include_separate_header) lines.unshift(columns(selected[0]).join(c.field_separator));
   if(c.include_date_heading) lines.unshift(el('day').value);
   const content=lines.join(c.record_separator);
   try {

@@ -63,7 +63,7 @@ class SingleSourceRequest(unittest.TestCase):
 
     def fetch(self, status):
         self.source["api_url"] = f"https://127.0.0.1:{self.server.server_port}/{status}?existing=yes"
-        return fetch_configured(self.source,self.cfg["safety"])
+        return fetch_configured(self.source,self.cfg["safety"],json.load)
 
     def test_get_and_post_stop_after_one_response(self):
         for method in ("GET","POST"):

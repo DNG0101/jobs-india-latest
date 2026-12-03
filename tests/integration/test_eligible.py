@@ -26,7 +26,11 @@ class EligibleRun(unittest.TestCase):
                 self.assertTrue(scheduler.decide(c,s,"normal",123,"mock"))
                 write_json(scheduler.PATH,s)
                 rows=[{"title":v,"url":v,"company_name":"Acme"} for v in ("One","Two","Two")]
-                with patch("src.main.read_saved_batch",return_value=([],{})), patch("src.main.fetch_configured",return_value={"jobs":rows}) as fetch:
+                def deliver(source,limits,decode):
+                    with tempfile.TemporaryFile() as file:
+                        file.write(json.dumps({"jobs":rows}).encode())
+                        return decode(file)
+                with patch("src.main.read_saved_batch",return_value=([],{})), patch("src.main.fetch_configured",side_effect=deliver) as fetch:
                     self.assertFalse(main(True))
                     self.assertFalse(main(False))
                     fetch.assert_called_once()

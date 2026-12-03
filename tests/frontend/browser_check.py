@@ -17,8 +17,8 @@ with tempfile.TemporaryDirectory() as temp:
         shutil.copy(Path("frontend") / asset, root)
     day = datetime.now(timezone.utc).date().isoformat()
     rows = [{"serial": n, "day": day, "expires": int(time.time()) + 300,
-             "fields": {"title": title, "discovered_on": day}} for n, title in [(1, "A"), (3, "B")]]
-    source = {"name": "Prices", "template": "{serial}. {title}", "records": rows}
+             "fields": {"title": title, "2": "second", "10": "first", "discovered_on": day}} for n, title in [(1, "A"), (3, "B")]]
+    source = {"name": "Prices", "columns": ["title", "10", "2", "discovered_on"], "records": rows}
     cfg=json.loads(Path("tests/fixtures/remotive-config.json").read_text())
     ui={key:cfg[key] for key in ("application","pagination","display","copy")}
     (root / "records.json").write_text(json.dumps({**ui, "timezone": "UTC", "saved": source, "live": source}))
@@ -33,8 +33,8 @@ with tempfile.TemporaryDirectory() as temp:
       let copied;
       Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
       await get('copy').onclick();
-      check(copied === '1.title:A,discovered_on:DAY\\n3.title:B,discovered_on:DAY');
-      get('first').value = 3; await get('copy').onclick(); check(copied === '3.title:B,discovered_on:DAY');
+      check(copied === '1.title:A,10:first,2:second,discovered_on:DAY\\n3.title:B,10:first,2:second,discovered_on:DAY');
+      get('first').value = 3; await get('copy').onclick(); check(copied === '3.title:B,10:first,2:second,discovered_on:DAY');
       await fetch('/passed', {method:'POST'});
     </script>"""
     (root / "index.html").write_text(Path("frontend/index.html").read_text().replace("</body>", test.replace("DAY",day) + "</body>"))

@@ -1,5 +1,6 @@
 """Checkpoint validated records without clearing a previous batch mid-update."""
 import time
+from itertools import islice
 from .state import ingest
 
 
@@ -8,13 +9,14 @@ def apply(bucket, records, now, zone, options, cfg, replace, persist):
     recovery=cfg["recovery"]
     size=tuning["default_batch_size"]
     seen=set()
+    iterator=iter(records)
     offset=0
     since_save=0
     last=time.monotonic()
     while offset<len(records):
         begin=time.monotonic()
         chunk=[]
-        for identity,fields in records[offset:offset+size]:
+        for identity,fields in islice(iterator,size):
             if identity not in seen:
                 seen.add(identity)
                 chunk.append((identity,fields))

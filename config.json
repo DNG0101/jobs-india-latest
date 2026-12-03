@@ -152,7 +152,7 @@
     "enabled": true,
     "stream_response": true,
     "use_disk_spooling": true,
-    "incremental_json_parsing": false,
+    "incremental_json_parsing": true,
     "indexed_duplicate_detection": true,
     "indexed_retention_cleanup": false,
     "adaptive_batch_size": true,

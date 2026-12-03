@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
+from .json_input import parts
 from .remotive import search_settings
 
 
@@ -28,6 +29,7 @@ def validate(c):
         if isinstance(rule.get("type"), str):
             kind = rule["type"]
             valid = {"positive": type(value) is int and value > 0, "string": isinstance(value,str),
+                     "placeholder": value is None or isinstance(value,str),
                      "bool": type(value) is bool, "body": value is None or isinstance(value,(dict,list)),
                      "strings": isinstance(value,list) and all(isinstance(x,str) for x in value),
                      "mapping": isinstance(value,dict) and all(isinstance(x,str) for x in value.values()),
@@ -41,6 +43,10 @@ def validate(c):
             check(value[key], child, path+"."+key)
     check(c,schema,"config")
     s,e,d=c["source"],c["extraction"],c["deduplication"]
+    if e["record_structure"] not in ("auto","array","object","map"):
+        raise ValueError("Invalid record_structure")
+    for path in [e["records_path"], *e["fields"].values(), *e["identity_fields"].values()]:
+        parts(path)
     u=urlsplit(s["api_url"])
     if (s["api_url"] or c["scraping"]["enabled"]) and (u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment):
         raise ValueError("A configured source needs a credential-free HTTPS URL")

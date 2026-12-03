@@ -20,7 +20,7 @@ def allow_request(state, url, now):
     return True
 
 
-def fetch_configured(source, limits):
+def fetch_configured(source, limits, decode):
     import json
     import signal
     import tempfile
@@ -63,13 +63,8 @@ def fetch_configured(source, limits):
             if res.headers.get("Content-Length") and int(res.headers["Content-Length"])!=size:
                 raise ValueError("Incomplete response")
             spool.seek(0)
-            result=json.load(spool)
-            pending=[(result,0)]
-            while pending:
-                item,depth=pending.pop()
-                if isinstance(item,(dict,list)):
-                    if depth>=limits["maximum_json_depth"]:raise ValueError("JSON depth limit")
-                    pending.extend((v,depth+1) for v in (item.values() if isinstance(item,dict) else item) if isinstance(v,(dict,list)))
+            signal.setitimer(signal.ITIMER_REAL,0)  # The source transfer is complete.
+            result=decode(spool)
             if os.getenv("REMOTIVE_RESPONSE_PATH"):
                 from shutil import copyfileobj
                 spool.seek(0)

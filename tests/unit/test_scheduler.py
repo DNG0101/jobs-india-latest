@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 from src.config import load_config, validate
 from src.scheduler import decide, finish, load
-from src.extractor import configured_rows
+
 
 
 class Heartbeat(unittest.TestCase):
@@ -49,9 +49,6 @@ class Heartbeat(unittest.TestCase):
         self.cfg["scraping"]["interval_minutes"]=30
         self.cfg["safety"]["tls_verification"]=False
         with self.assertRaises(ValueError):validate(self.cfg)
-        row={"title":"A","company_name":"B","url":"https://example.org/1"}
-        batch,invalid=configured_rows({"jobs":[{},row]},self.cfg)
-        self.assertEqual((len(batch),invalid),(1,1))
 
     def test_pending_publication_precedes_fetch_and_unchanged_site_is_skipped(self):
         import os

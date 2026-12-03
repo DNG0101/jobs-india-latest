@@ -21,3 +21,5 @@ The processor assigns each new identity a daily serial and expires it 48 hours a
 Standard public Ubuntu runners and Pages operate without a paid service or payment method. Repository budgets cap the checkpoint at 16 MiB, the Pages tar at 8 MiB and outstanding artifacts at 96 MiB; raw response artifacts up to 8 MiB expire after one day. Source input is capped at 64 MiB. Account-wide storage and public traffic remain outside repository control. No paid fallback or keep-alive activity is configured.
 
 [Configuration, modes and precedence](docs/configuration.md) · [Architecture](docs/architecture.md) · [Troubleshooting](docs/troubleshooting.md) · [Recovery](docs/recovery.md) · [Security](docs/security.md) · [Verification](docs/requirements-traceability.md)
+
+[JSON extraction examples and serial order](docs/extraction.md)

@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+from .json_input import parts, visit_records
 from .remotive import collect, search_settings
 
 
@@ -9,8 +10,13 @@ def digest(value):
 
 
 def value_at(obj, path):
-    for part in path.split(".") if path else ():
-        obj = obj[int(part)] if isinstance(obj, list) else obj[part]
+    for part in parts(path):
+        if isinstance(obj,list):
+            if not part.isascii() or not part.isdecimal():
+                raise KeyError(part)
+            obj=obj[int(part)]
+        else:
+            obj=obj[part]
     return obj
 
 
@@ -27,12 +33,12 @@ def extract(payload, config):
     return project(rows, config)
 
 
-def project(rows, config):
+def project(rows, config, *, reverse=True):
     projected = []
     keys = config["identity"]
     if not keys or any(k not in config["fields"] for k in keys):
         raise ValueError("identity must contain mapped fields")
-    for row in reversed(rows):
+    for row in (reversed(rows) if reverse else rows):
         fields = {}
         for name, path in config["fields"].items():
             try:
@@ -46,49 +52,56 @@ def project(rows, config):
     return projected
 
 
-def configured_rows(payload,c):
+def project_response(file, c, batch):
+    """Stage validated public records; ingestion starts only after full validation."""
     e,d=c["extraction"],c["deduplication"]
-    rows=value_at(payload,e["records_path"])
-    if not isinstance(rows,list):
-        raise ValueError("records_path must select an array")
-    selected=[]
     filters=search_settings(c["source"]["search_url"]) if c["source"]["adapter"]=="remotive" else None
     invalid=0
-    for raw in reversed(rows):
+
+    def visit(member, raw):
+        nonlocal invalid
         try:
-            if not isinstance(raw,dict):
-                raise ValueError("Expected an object")
             row=raw
             if filters is not None:
                 matches=collect({"jobs":[raw]},*filters)
                 if not matches:
-                    continue
+                    return
                 row={**raw,**matches[0]}
+
             def get(path):
+                if path=="$key":
+                    return member
+                if path=="$value":
+                    return row
                 try:
                     return value_at(row,path)
                 except (KeyError,TypeError,IndexError,ValueError):
                     return None
-            f={name:get(path) for name,path in e["fields"].items()}
-            if any(f[k] in (None,"",[]) for k in e["required_fields"]):
+
+            fields={name:get(path) for name,path in e["fields"].items()}
+            if any(fields[k] in (None,"",[]) for k in e["required_fields"]):
                 raise ValueError("Missing required field")
             for key in d["identifier_priority"]:
                 if key=="fingerprint":
-                    values=[f[k] for k in d["fingerprint_fields"]]
+                    values=[fields[k] for k in d["fingerprint_fields"]]
                     if not any(v not in (None,"",[]) for v in values):
                         raise ValueError("Missing identity")
                     ident=digest(["fingerprint",*values])
                 else:
-                    v=get(e["identity_fields"][key])
-                    if v in (None,"",[]):
+                    value=get(e["identity_fields"][key])
+                    if value in (None,"",[]):
                         continue
-                    ident=digest([v]) if key=="application_url" else digest([key,v])
+                    ident=digest([value]) if key=="application_url" else digest([key,value])
                 break
-            selected.append((ident,{k:e["missing_value"] if v in (None,"") else v for k,v in f.items()}))
+            projected={k:e["missing_value"] if v is None or v=="" else v for k,v in fields.items()}
         except (ValueError,TypeError,KeyError,IndexError,AttributeError):
             if not e["skip_invalid_records"]:
                 raise
             invalid+=1
-    if invalid and not selected:
+            return
+        batch.append((ident,projected))
+
+    visit_records(file,e,c["safety"]["maximum_json_depth"],visit)
+    if invalid and not len(batch):
         raise ValueError("All candidate records invalid")
-    return selected,invalid
+    return invalid

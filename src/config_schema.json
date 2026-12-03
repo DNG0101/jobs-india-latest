@@ -67,7 +67,7 @@
       "type": "string"
     },
     "record_structure": {
-      "const": "auto"
+      "type": "string"
     },
     "reverse_source_order": {
       "const": true
@@ -82,7 +82,7 @@
       "type": "strings"
     },
     "missing_value": {
-      "type": "string"
+      "type": "placeholder"
     },
     "skip_invalid_records": {
       "type": "bool"
@@ -350,7 +350,7 @@
       "const": true
     },
     "incremental_json_parsing": {
-      "const": false
+      "const": true
     },
     "indexed_duplicate_detection": {
       "const": true

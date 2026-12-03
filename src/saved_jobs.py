@@ -82,8 +82,12 @@ def read_saved_batch():
             batch = json.loads(git("cat-file", "blob", active_snapshot))
             if replace:
                 jobs.clear()
-            for job in matching_jobs(batch):
-                jobs[job["url"]] = job
+            # Replay snapshots chronologically, processing the bottom hit first in each.
+            newest = {}
+            for job in reversed(list(matching_jobs(batch))):
+                newest.setdefault(job["url"], job)
+            for url, job in newest.items():
+                jobs[url] = job
                 first_seen.setdefault(job["url"], int(timestamp))
         previous_scope = scope
         previous = tree
