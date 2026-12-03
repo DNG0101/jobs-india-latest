@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/timer.yml', '.github/workflows/pages.yml', 'website/url.txt', 'site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
+    paths: ['scripts/prepare_direct_jobs.py', '.github/workflows/timer.yml', '.github/workflows/pages.yml', 'website/url.txt', 'site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
   workflow_call:
     inputs:
       collect_live:
@@ -35,20 +35,11 @@ jobs:
             abort "discovered_on must be positive" unless days.positive?
             File.write("site/date-window.json", JSON.generate({discovered_on: days}))
           '
-      - name: Publish only the current search snapshot
-        shell: bash
+      - name: Prepare direct listings for the current search
         run: |
-          set -eu
-          source_revision=$(git log -1 --format=%H -- website/url.txt)
-          snapshot_revision=$(git log -1 --format=%H -- site/direct-jobs.json)
-          if [[ -z "$source_revision" || -z "$snapshot_revision" ]]; then
-            echo "::error::Cannot determine the search and snapshot revisions."
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor "$source_revision" "$snapshot_revision"; then
-            echo '[]' > site/direct-jobs.json
-            echo 'Previous search cleared. Waiting for direct listings for the updated URL.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 -m venv "$RUNNER_TEMP/jobs-config-env"
+          "$RUNNER_TEMP/jobs-config-env/bin/pip" install --disable-pip-version-check PyYAML==6.0.3
+          "$RUNNER_TEMP/jobs-config-env/bin/python" scripts/prepare_direct_jobs.py
       - name: Save full response and extract matching jobs
         id: collect
         if: inputs.collect_live
