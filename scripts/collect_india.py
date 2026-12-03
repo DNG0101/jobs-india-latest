@@ -1,5 +1,6 @@
 """Publish matching jobs from Remotive’s public API."""
 import json
+from datetime import datetime
 import os
 import re
 import ssl
@@ -110,6 +111,24 @@ def extract_snapshot(path, settings):
     return jobs, len(payload["jobs"])
 
 
+def direct_batch(payload, matches):
+    matched = {job["url"]: job for job in matches}
+    batch = {}
+    for row in payload["jobs"]:
+        job = matched.get(row["url"])
+        link = row.get("application_url")
+        stamp = row.get("discovered_on")
+        if not job or not link or not stamp:
+            continue
+        parsed = urlsplit(link)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or "remotive.com" in link.lower():
+            continue
+        datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+        batch[link] = dict(job, url=link, discovered_on=stamp,
+                           locations=job["candidate_required_location"], seniority=row.get("seniority"))
+    return list(batch.values())
+
+
 def main():
     settings = search_settings()
     with TemporaryDirectory() as scratch:
@@ -118,6 +137,9 @@ def main():
         snapshot.write_bytes(body)
         print(f"Saved {len(body)} bytes from the public API before filtering.")
         jobs, total = extract_snapshot(snapshot, settings)
+    direct = direct_batch(json.loads(body), jobs)
+    Path("site/direct-jobs.json").write_text(json.dumps(direct, ensure_ascii=False, indent=2) + "\n")
+    print(f"Fresh direct-link batch: {len(direct)} eligible jobs.")
     destination = Path("site/jobs.json")
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent, delete=False) as draft:
         temporary = Path(draft.name)
