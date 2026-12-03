@@ -1,8 +1,9 @@
 name: Publish jobs to Pages
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-    paths: ['website/url.txt', 'site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
+    paths: ['.github/workflows/pages.yml', 'website/url.txt', 'site/site/index.html', 'site/direct-jobs.json', 'site/index.html']
   workflow_call:
     inputs:
       collect_live:
@@ -14,6 +15,7 @@ permissions:
   id-token: write
 concurrency:
   group: pages
+  cancel-in-progress: false
   queue: max
 jobs:
   publish:
@@ -41,12 +43,21 @@ jobs:
             echo 'Previous search cleared. Waiting for direct listings for the updated URL.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Save full response and extract matching jobs
+        id: collect
         if: inputs.collect_live
         env:
           REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/remotive-response.json
         shell: bash
         run: |
-          python3 scripts/collect_india.py
+          status=0
+          python3 scripts/collect_india.py || status=$?
+          if [[ "$status" == 75 ]]; then
+            echo "blocked=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Source blocked. No fresh collection or deployment."
+            echo "Remotive declined this request. No fresh jobs were published. The next scheduled run can try again." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$status" != 0 ]]; then exit "$status"; fi
           python3 - <<'PY'
           import json
           import os
@@ -58,7 +69,7 @@ jobs:
               print(f"Listings prepared for Pages: {len(rows)}", file=summary)
           PY
       - name: Retain the unfiltered public API response
-        if: inputs.collect_live
+        if: inputs.collect_live && steps.collect.outputs.blocked != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: remotive-response-${{ github.run_attempt }}
@@ -66,8 +77,11 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - uses: actions/configure-pages@v5
+        if: steps.collect.outputs.blocked != 'true'
       - uses: actions/upload-pages-artifact@v3
+        if: steps.collect.outputs.blocked != 'true'
         with:
           path: site
       - id: deploy
+        if: steps.collect.outputs.blocked != 'true'
         uses: actions/deploy-pages@v4

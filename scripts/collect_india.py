@@ -60,6 +60,10 @@ def collect(payload, location, skills, operator):
     return list(jobs.values())
 
 
+class FeedAccessBlocked(Exception):
+    """The upstream service declined this run."""
+
+
 def fetch(endpoint):
     for attempt in range(3):
         try:
@@ -69,8 +73,8 @@ def fetch(endpoint):
             defer = error.headers.get("Retry-After") is not None
             challenge = error.headers.get("cf-mitigated") == "challenge"
             error.close()
-            if challenge:
-                raise SystemExit("Feed requires verification. Collection stopped.") from None
+            if challenge or status == 403:
+                raise FeedAccessBlocked(f"Remotive declined the request (HTTP {status}).") from None
             if defer or status not in {408, 429, 500, 502, 503, 504} or attempt == 2:
                 raise SystemExit(f"Feed returned HTTP {status}. Try again on a later run.") from None
         except (URLError, TimeoutError, IncompleteRead, RemoteDisconnected) as error:
@@ -84,7 +88,7 @@ def fetch(endpoint):
 def read_feed(endpoint):
     with urlopen(Request(endpoint, headers={"Accept": "application/json"}), timeout=45) as response:
         if response.headers.get("cf-mitigated") == "challenge":
-            raise SystemExit("Feed requires verification. Collection stopped.")
+            raise FeedAccessBlocked("Remotive requested verification.")
         if response.headers.get_content_type() == "text/html":
             raise SystemExit("Feed returned a web page instead of job data.")
         return response.read()
@@ -121,6 +125,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except FeedAccessBlocked as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(75)
     except (KeyError, AttributeError, TypeError):
         sys.exit("Unexpected job feed structure. Previous deployment retained.")
     except OSError:
