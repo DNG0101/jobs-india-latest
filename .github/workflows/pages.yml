@@ -40,6 +40,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/jobs-config-env"
           "$RUNNER_TEMP/jobs-config-env/bin/pip" install --disable-pip-version-check PyYAML==6.0.3
           "$RUNNER_TEMP/jobs-config-env/bin/python" scripts/prepare_direct_jobs.py
+          snapshot_commit=$(git log -1 --format=%h -- website/search-response.json)
+          count=$(python3 -c 'import json; print(len(json.load(open("site/direct-jobs.json"))))')
+          echo "Main page: $count unique saved jobs before date filtering. Search response last changed at $snapshot_commit." >> "$GITHUB_STEP_SUMMARY"
       - name: Save full response and extract matching jobs
         id: collect
         if: inputs.collect_live
@@ -64,7 +67,7 @@ jobs:
           if not isinstance(rows, list) or len({job["url"] for job in rows}) != len(rows):
               raise ValueError("Expected a list of jobs with unique application URLs")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              print(f"Listings prepared for Pages: {len(rows)}", file=summary)
+              print(f"Separate public API feed: {len(rows)} matches in jobs.json. These do not enter the main-page batch.", file=summary)
           PY
       - name: Retain the unfiltered public API response
         if: inputs.collect_live && steps.collect.outputs.blocked != 'true'
