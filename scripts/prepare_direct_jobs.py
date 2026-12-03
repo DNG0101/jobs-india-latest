@@ -1,12 +1,14 @@
 """Rebuild the deployed list from direct-job snapshots on main's first-parent history."""
 import json
 import subprocess
+from datetime import datetime
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from pathlib import Path
 
 import yaml
 
 SOURCE = "website/url.txt"
-SNAPSHOT = "site/direct-jobs.json"
+SNAPSHOT = "website/search-response.json"
 CONFIG = ".github/workflows/timer.yml"
 
 
@@ -22,6 +24,26 @@ def replace_mode(blob):
     if value not in {"true", "false"}:
         raise ValueError("previous_clear must be true or false")
     return value == "true"
+
+
+def matching_jobs(payload):
+    for result in payload["result"]["results"]:
+        for hit in result["hits"]:
+            if hit["is_blurred"] is not True:
+                continue
+            fields = hit["_formatted"]
+            job = {key: fields[key] for key in
+                   ("title", "company_name", "skills", "seniority", "job_type", "locations", "url")}
+            stamp = hit["discovered_on"]
+            datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+            job["discovered_on"] = stamp
+            url = urlsplit(job["url"])
+            params = parse_qsl(url.query, keep_blank_values=True)
+            clean = [(k, v) for k, v in params if not (k in {"utm_source", "ref"} and v == "remotive.com")]
+            if clean != params:
+                job["url"] = url._replace(query=urlencode(clean)).geturl()
+            if url.scheme in {"http", "https"} and url.hostname and "remotive.com" not in job["url"].lower():
+                yield job
 
 
 def main():
@@ -47,14 +69,12 @@ def main():
             active_snapshot = tree.get(SNAPSHOT)
         if active_snapshot and (snapshot_changed or (replace and not previously_replacing)):
             batch = json.loads(git("cat-file", "blob", active_snapshot))
-            if not isinstance(batch, list):
-                raise ValueError("Expected a list of jobs")
             if replace:
                 jobs.clear()
-            for job in batch:
+            for job in matching_jobs(batch):
                 jobs[job["url"]] = job
         previous = tree
-    Path(SNAPSHOT).write_text(json.dumps(list(jobs.values()), ensure_ascii=False, indent=2) + "\n")
+    Path("site/direct-jobs.json").write_text(json.dumps(list(jobs.values()), ensure_ascii=False, indent=2) + "\n")
     print(f"Prepared {len(jobs)} jobs. previous_clear={str(replace).lower()}")
 
 
