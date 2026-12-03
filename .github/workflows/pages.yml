@@ -1,6 +1,13 @@
 name: Publish jobs to Pages
 on:
+  push:
+    branches: [main]
+    paths: ['site/site/index.html']
   workflow_call:
+    inputs:
+      collect_live:
+        type: boolean
+        default: true
 permissions:
   contents: read
   pages: write
@@ -17,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Save full response and extract matching jobs
+        if: inputs.collect_live
         env:
           REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/remotive-response.json
         shell: bash
@@ -33,6 +41,7 @@ jobs:
               print(f"Listings prepared for Pages: {len(rows)}", file=summary)
           PY
       - name: Retain the unfiltered public API response
+        if: inputs.collect_live
         uses: actions/upload-artifact@v4
         with:
           name: remotive-response-${{ github.run_attempt }}

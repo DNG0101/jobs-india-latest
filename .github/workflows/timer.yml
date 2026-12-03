@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['site/**', 'website/url.txt', 'scripts/collect_india.py', '.github/workflows/pages.yml', '.github/workflows/timer.yml']
+    paths: ['site/index.html', 'site/jobs.json', 'website/url.txt', 'scripts/collect_india.py', '.github/workflows/pages.yml', '.github/workflows/timer.yml']
 
 env:
   WORKING: "on" # Set to "off" to pause scraping.
