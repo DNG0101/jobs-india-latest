@@ -1,5 +1,6 @@
-"""Exercise the actual Pages module in Chrome on the GitHub runner."""
+"""Exercise the actual Pages module in Firefox on the GitHub runner."""
 import functools
+import os
 import json
 import shutil
 import subprocess
@@ -31,16 +32,33 @@ with tempfile.TemporaryDirectory() as temp:
       await get('copy').onclick();
       check(copied === '1. A\\n\\n3. B');
       get('first').value = 3; await get('copy').onclick(); check(copied === '3. B');
-      document.body.dataset.test = 'passed';
+      await fetch('/passed', {method:'POST'});
     </script>"""
     (root / "index.html").write_text(Path("site/index.html").read_text().replace("</body>", test + "</body>"))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(SimpleHTTPRequestHandler, directory=temp))
+    passed = threading.Event()
+
+    class ResultHandler(SimpleHTTPRequestHandler):
+        def do_POST(self):
+            if self.path != "/passed":
+                self.send_error(404)
+                return
+            passed.set()
+            self.send_response(204)
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(ResultHandler, directory=temp))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        result = subprocess.run(["google-chrome", "--headless", "--disable-gpu", "--no-sandbox",
-            "--disable-dev-shm-usage", "--virtual-time-budget=2500", "--dump-dom",
-            f"http://127.0.0.1:{server.server_port}/"], capture_output=True, text=True, timeout=30, check=True)
-        if 'data-test="passed"' not in result.stdout:
-            raise AssertionError("Date, dataset, serial range or clipboard check failed")
-    finally:
-        server.shutdown()
+    with tempfile.TemporaryDirectory() as profile:
+        browser = subprocess.Popen(["firefox", "--headless", "--no-remote", "--profile", profile,
+            f"http://127.0.0.1:{server.server_port}/"], env={**os.environ, "MOZ_HEADLESS": "1"})
+        try:
+            if not passed.wait(45):
+                raise AssertionError("Date, dataset, serial range or clipboard check failed in Firefox")
+        finally:
+            browser.terminate()
+            try:
+                browser.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                browser.kill()
+                browser.wait()
+            server.shutdown()

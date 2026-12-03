@@ -22,7 +22,9 @@ permissions:
 
 jobs:
   settings:
-    runs-on: ubuntu-latest
+    if: github.event.repository.visibility == 'public' || github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
     permissions: {}
     outputs:
       ready: ${{ steps.config.outputs.ready }}

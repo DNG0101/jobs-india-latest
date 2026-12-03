@@ -89,6 +89,18 @@ class SingleRequest(HTTPRedirectHandler):
         return None
 
 
+def allow_request(state, url, now):
+    host = urlsplit(url).hostname
+    if host not in {"www.remotive.com", "remotive.com"}:
+        return True
+    attempts = state.setdefault("remotive_attempts", [])
+    attempts[:] = [stamp for stamp in attempts if now - stamp < 86400]
+    if len(attempts) >= 4 or (attempts and now - attempts[-1] < 60):
+        return False
+    attempts.append(now)
+    return True
+
+
 def download(url):
     if urlsplit(url).scheme != "https":
         raise ValueError("Configure an HTTPS source")
@@ -149,19 +161,22 @@ def main(live):
             timestamps = json.loads(Path(times_path).read_text()) if times_path else {}
             ingest(bucket, project(saved, spec), now, zone, replace=True, timestamps=timestamps)
         elif live and (not run_id or bucket.get("last_run") != run_id):
-            try:
-                body = download(spec["url"])
-                batch = extract(json.loads(body), spec)
-                now_live = int(time.time())
-                ingest(bucket, batch, now_live, zone, os.getenv("PREVIOUS_CLEAR") == "true")
-                bucket["last_run"] = run_id
-                if os.getenv("REMOTIVE_RESPONSE_PATH"):
-                    Path(os.environ["REMOTIVE_RESPONSE_PATH"]).write_bytes(body)
-                print(f"Fetched one response. Matched {len(batch)} rows.")
-            except (HTTPError, URLError, TimeoutError, http.client.HTTPException, OSError, ValueError, KeyError, TypeError, IndexError) as exc:
-                failed = True
-                reason = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
-                print(f"::warning::Source update failed ({reason}). Retaining unexpired records.")
+            if not allow_request(state, spec["url"], now):
+                print("Remotive request allowance reached. Publishing the current checkpoint.")
+            else:
+                try:
+                    body = download(spec["url"])
+                    batch = extract(json.loads(body), spec)
+                    now_live = int(time.time())
+                    ingest(bucket, batch, now_live, zone, os.getenv("PREVIOUS_CLEAR") == "true")
+                    bucket["last_run"] = run_id
+                    if os.getenv("REMOTIVE_RESPONSE_PATH"):
+                        Path(os.environ["REMOTIVE_RESPONSE_PATH"]).write_bytes(body)
+                    print(f"Fetched one response. Matched {len(batch)} rows.")
+                except (HTTPError, URLError, TimeoutError, http.client.HTTPException, OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+                    failed = True
+                    reason = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
+                    print(f"::warning::Source update failed ({reason}). Retaining unexpired records.")
         records = sorted(bucket["records"].values(), key=lambda r: (r["day"], r["serial"]))
         output[name] = {"name": spec["name"], "template": spec["copy_template"], "attribution": spec.get("attribution", ""), "records": records}
         if name == "saved":

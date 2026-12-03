@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/pages.yml', '.github/workflows/timer.yml', 'website/**', 'scripts/**', 'tests/**', 'site/**']
+    paths: ['.github/workflows/pages.yml', 'website/search-response.json', 'scripts/prepare_direct_jobs.py', 'scripts/budget.py', 'tests/**', 'site/**']
   workflow_call:
     inputs:
       collect_live:
@@ -20,21 +20,21 @@ concurrency:
   queue: max
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    if: github.event.repository.visibility == 'public' || github.event.repository.private == false
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
         with:
           ref: main
           fetch-depth: 0
       - name: Test the pipeline
         run: |
-          python3 -m unittest discover -s tests -v
-          node --input-type=module --check < site/app.js
-          python3 tests/browser_check.py
+          /usr/bin/python3.12 -m unittest discover -s tests -v
+          /usr/bin/python3.12 tests/browser_check.py
       - name: Read runtime settings
         run: |
           ruby -ryaml -rjson -e '
@@ -48,7 +48,7 @@ jobs:
       - name: Prepare saved listings
         env:
           SAVED_TIMES: ${{ runner.temp }}/saved-times.json
-        run: python3 scripts/prepare_direct_jobs.py
+        run: /usr/bin/python3.12 scripts/prepare_direct_jobs.py
       - name: Process records and expire old entries
         id: process
         env:
@@ -59,7 +59,16 @@ jobs:
         run: |
           args=()
           if [[ "$LIVE" == "true" ]]; then args+=(--live); fi
-          python3 scripts/platform_run.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          /usr/bin/python3.12 scripts/platform_run.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Package site and check repository budgets
+        id: budget
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar --format=posix -cf "$RUNNER_TEMP/artifact.tar" -C site .
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/inventory.json"
+          repo_kib=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.size')
+          /usr/bin/python3.12 scripts/budget.py "$repo_kib" "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/artifact.tar" "$RUNNER_TEMP/source-response.json" >> "$GITHUB_OUTPUT"
       - name: Persist state before deployment
         run: |
           git add -- data/state.json
@@ -67,10 +76,14 @@ jobs:
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Checkpoint JSON publication state'
             git push origin HEAD:main
           fi
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # configure-pages@v5
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
         with:
-          path: site
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
       - name: Wait for Pages artifact registration
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,16 +98,9 @@ jobs:
           echo "::error::Pages artifact registration timed out"
           exit 1
       - id: deploy
-        uses: actions/deploy-pages@v4
-      - name: Retain complete response
-        if: inputs.collect_live && steps.process.outputs.source_failed == 'false'
-        shell: bash
-        run: |
-          if [[ -f "$RUNNER_TEMP/source-response.json" ]]; then
-            echo "RAW_AVAILABLE=true" >> "$GITHUB_ENV"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: env.RAW_AVAILABLE == 'true'
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # deploy-pages@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
+        if: steps.budget.outputs.archive_raw == 'true'
         with:
           name: source-response-${{ github.run_attempt }}
           path: ${{ runner.temp }}/source-response.json
