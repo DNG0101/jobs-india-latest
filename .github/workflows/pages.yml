@@ -10,6 +10,7 @@ on:
         type: boolean
         default: true
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -66,6 +67,25 @@ jobs:
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Checkpoint JSON publication state'
             git push origin HEAD:main
           fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Wait for Pages artifact registration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for delay in 1 2 4 8 16 32; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq '.artifacts[] | select(.name == "github-pages" and .expired == false) | .id' | grep -q '[0-9]'; then
+              exit 0
+            fi
+            sleep "$delay"
+          done
+          echo "::error::Pages artifact registration timed out"
+          exit 1
+      - id: deploy
+        uses: actions/deploy-pages@v4
       - name: Retain complete response
         if: inputs.collect_live && steps.process.outputs.source_failed == 'false'
         shell: bash
@@ -79,9 +99,3 @@ jobs:
           name: source-response-${{ github.run_attempt }}
           path: ${{ runner.temp }}/source-response.json
           retention-days: 1
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - id: deploy
-        uses: actions/deploy-pages@v4
