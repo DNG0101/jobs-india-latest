@@ -16,8 +16,7 @@ class Republish(unittest.TestCase):
             tmp = Path(folder)
             (tmp / "website").mkdir()
             (tmp / "build").mkdir()
-            for name in ("platform.json", "url.txt"):
-                shutil.copy(root / "website" / name, tmp / "website")
+            shutil.copy(root / "config.json",tmp / "config.json")
             (tmp / "build/direct-jobs.json").write_text("[]")
             try:
                 os.chdir(tmp)

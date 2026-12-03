@@ -1,0 +1,115 @@
+"""Admission and acknowledgement for a single serialized heartbeat."""
+import argparse
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+from .api_client import allow_request
+from .config import load_config
+from .state import STATE, write_json
+
+PATH = Path("data/scheduler.json")
+MODES = ("normal","immediate","cleanup","publication","recovery","validate","test")
+
+
+def load():
+    return json.loads(PATH.read_text()) if PATH.exists() else {
+        "last_attempt": None, "last_success": None, "last_processed": None, "next_eligible": None,
+        "consecutive_failures": 0, "circuit": "closed", "open_until": 0, "pending_publication": False,
+        "published_digest": None, "pending_digest": None, "last_run": None, "publication_failures": 0,
+        "publication_after": 0, "initial_enabled_at": None, "outstanding_request": False,
+        "remotive_attempts": json.loads(STATE.read_text()).get("remotive_attempts",[]) if STATE.exists() else []}
+
+
+def decide(c, s, mode, now, run):
+    if mode not in MODES:
+        raise ValueError("Unknown scheduler mode")
+    if mode in ("validate","test"):
+        return False
+    cfg = c["scraping"]
+    span = cfg["interval_minutes"] * 60
+    if s["outstanding_request"] and s["last_run"] != run:
+        finish(c,s,False,now)
+    if not cfg["enabled"]:
+        s["initial_enabled_at"] = None
+        s["next_eligible"] = None
+        return False
+    if s["initial_enabled_at"] is None:
+        s["initial_enabled_at"] = now
+    base = s["last_attempt"]
+    due = base+span if base is not None else s["initial_enabled_at"]+(0 if cfg["run_on_initial_setup"] else span)
+    s["next_eligible"] = max(due,s["open_until"])
+    if s["pending_publication"] and c["publishing"]["enabled"]:
+        return False
+    if mode not in ("normal","immediate") or s["last_run"]==run or now<s["open_until"]:
+        return False
+    if (mode=="normal" and now<due) or not allow_request(s,c["source"]["api_url"],now):
+        return False
+    s.update(last_attempt=now,next_eligible=now+span,last_run=run,outstanding_request=True)
+    if s["circuit"]=="open":
+        s["circuit"]="half_open"
+    return True
+
+
+def finish(c,s,success,now):
+    s["outstanding_request"]=False
+    if success:
+        s.update(last_success=now, consecutive_failures=0,circuit="closed",open_until=0)
+    else:
+        s["consecutive_failures"]+=1
+        cb=c["circuit_breaker"]
+        if s["consecutive_failures"]>=cb["consecutive_source_failure_threshold"]:
+            s["open_until"]=now+cb["cooldown_minutes"]*60
+            s["next_eligible"]=max(s["next_eligible"] or 0,s["open_until"])
+            s["circuit"]="open"
+
+
+def output(key,value):
+    if os.getenv("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+            print(f"{key}={value}",file=out)
+
+
+def publication(c,s,mode,now):
+    h=hashlib.sha256()
+    for p in sorted(Path("dist").rglob("*")):
+        if p.is_file():
+            h.update(p.as_posix().encode()+b"\0"+hashlib.sha256(p.read_bytes()).digest())
+    digest=h.hexdigest()
+    if digest!=s["pending_digest"]:
+        s.update(pending_digest=digest,publication_failures=0,publication_after=0)
+    s["pending_publication"]=digest!=s["published_digest"]
+    return c["publishing"]["enabled"] and (mode=="publication" or
+        (s["pending_publication"] and (mode=="recovery" or now>=s["publication_after"])))
+
+
+def cli():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("action",choices=("plan","stage","ack","nack"))
+    parser.add_argument("mode",choices=MODES,default="normal",nargs="?")
+    args=parser.parse_args()
+    c=load_config()
+    s=load()
+    now=int(time.time())
+    if args.action=="plan":
+        ok=decide(c,s,args.mode,now,os.environ["GITHUB_RUN_ID"])
+        output("fetch",str(ok).lower())
+        output("secret",c["source"]["authentication_secret_name"] or "UNCONFIGURED_SOURCE_SECRET")
+        print("Source request "+("reserved" if ok else "skipped")+f" ({args.mode}).")
+    elif args.action=="stage":
+        output("deploy",str(publication(c,s,args.mode,now)).lower())
+    elif args.action=="ack":
+        s.update(published_digest=s["pending_digest"],pending_publication=False,publication_failures=0,publication_after=0)
+    else:
+        import random
+        s["pending_publication"]=True
+        s["publication_failures"]+=1
+        cfg=c["recovery"]
+        delay=cfg["retry_backoff_seconds"]*2**min(s["publication_failures"]-1,cfg["publication_max_retries"])
+        s["publication_after"]=now+delay+random.randint(0,cfg["retry_backoff_seconds"])
+    write_json(PATH,s)
+
+
+if __name__=="__main__":
+    cli()

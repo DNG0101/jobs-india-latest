@@ -1,5 +1,27 @@
-# Configuration
+# Central configuration and scheduler
 
-Use website/platform.json for dataset names, endpoint, adapter, record path, field mappings, fingerprint keys, timezone and copy template. The generic price example is in the [operating guide](../README.md#other-json-datasets). Use website/url.txt for the existing Remotive search and website/search-response.json for supplied batches.
+Edit **config.json** at the repository root. The schema under src/ validates keys, types and permitted values; it is implementation code. The fixture under tests/ is synthetic test input. Only root config.json is read for current operation. Historical revisions of retired configuration files are consulted solely to reconstruct older saved batches.
 
-Use the env section of .github/workflows/timer.yml for WORKING, discovered_on and previous_clear. Its schedule uses UTC. Keeping these paths preserves the existing web editing workflow and the saved-snapshot history reader. A manual timer run applies the same settings as a scheduled run.
+**Precedence.** Validation runs before state changes. Public-runner and repository budgets, one verified HTTPS request, source limits, duplicate prevention, daily serial preservation and 48-hour expiry take precedence. The scraping and publication switches are independent. Recovery of a pending enabled publication precedes a new fetch. An immediate run can bypass the interval; it still obeys enablement, source limits, circuit cooldown and run-ID replay prevention. Config and display dates use the application timezone. Durable scheduling uses Unix time.
+
+**Frequency.** GitHub wakes the default branch at minutes 07 and 37 UTC every hour. Set interval_minutes to 30, 60, 120, 180, 240, 360, 720, 1440 or another positive multiple of 30. Eligibility is measured from the last attempt, including a failed attempt. Missed ticks result in at most one request. Changing the interval recalculates eligibility at the next check. GitHub may delay or drop scheduled jobs under load and disable schedules after repository inactivity. [GitHub schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+
+| Manual mode | Effect |
+| --- | --- |
+| normal | Clean up, check interval, collect when eligible, deploy changes |
+| immediate | Request one controlled collection, subject to safety limits |
+| cleanup | Expire records and publish changed public data |
+| publication | Rebuild and explicitly redeploy if publishing is enabled |
+| recovery | Rebuild from checkpoints and retry pending publication |
+| validate | Validate configuration without state changes, source access or deployment |
+| test | Validate and run backend and browser tests without collection or deployment |
+
+**Source.** Set adapter to generic for arbitrary supported JSON, configure a credential-free HTTPS API URL and GET or POST. Use public content negotiation headers, query parameters and an optional JSON POST body. For bearer authentication, specify a repository Actions secret name starting with SOURCE_. Credentials remain in GitHub. The Remotive adapter additionally uses source.search_url and retains attribution. An empty URL requires scraping.enabled=false.
+
+**Extraction and identity.** records_path selects the array (empty means the root). fields maps public field names to dot-separated source paths; identity_fields independently maps identifiers. The first present identifier in identifier_priority wins; fingerprint must be last. Set fingerprint_fields and required_fields to mapped public names. Invalid rows can be isolated; wholly invalid responses retain existing records. With previous_clear enabled an incomplete batch does not clear previous records. Each dataset is indexed across runs within its configured source scope. Changing the selected search starts a fresh scope.
+
+**Frontend.** Configure record labels, count/time visibility, date order, display order, refresh and expiry check periods, and clipboard options. Copy uses configured field, record, serial and key/value separators. Internal state and source credentials are excluded. An empty day can still display today's page.
+
+**Recovery.** The scheduler reserves a request in Git before contacting the source. An interrupted reservation is counted as a failure on the next run. Published content is identified by its file digest; deployment acknowledgement is recorded only after Pages succeeds. Automatic publication recovery uses a bounded exponential delay plus jitter between heartbeat attempts. Publication-only forces a rebuild; recovery-only bypasses the pending retry delay. Check data/scheduler.json for attempt, success and completion times, next eligibility, circuit status and pending publication.
+
+**Bounded implementation.** Settings with a schema const are enforced operating constraints. Unsupported combinations fail validation. The zero-budget worker streams HTTP bytes into a disk spool and parses one bounded JSON document with the Python standard library. It accepts uncompressed JSON. Parsing must complete before any batch is accepted. A truncated transfer is discarded. The default profile uses a full-document parser, an expiry scan and ordinary DOM rendering. Accepted rows are processed in bounded adaptive batches. Intermediate checkpoints preserve accepted rows in Git when either the record or time threshold is reached. Replace mode removes missing records only after completing a valid batch. Recovery starts from the last durable transaction. Integration switches remain disabled. Config fields that identify a future optimization cannot activate unimplemented behavior.

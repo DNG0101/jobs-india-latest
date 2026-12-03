@@ -2,7 +2,7 @@
 
 | Location | Responsibility |
 | --- | --- |
-| website/ | Source URL, public dataset mappings and supplied search response |
+| website/ | Supplied search response data |
 | src/main.py | Coordinates the two datasets and writes the projected public JSON |
 | src/config.py, src/api_client.py | Validate mappings, enforce request limits, download a response |
 | src/remotive.py, src/saved_jobs.py | Apply Remotive-specific filters and reconstruct accepted saved snapshots from Git history |

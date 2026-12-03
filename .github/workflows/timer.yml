@@ -1,48 +1,25 @@
 name: Jobs scraper timer
 on:
-  # UTC. Every six hours, four scheduled API requests per day.
   schedule:
-    - cron: '7 */6 * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Execution mode
+        type: choice
+        options: [normal, immediate, cleanup, publication, recovery, validate, test]
+        default: normal
   push:
     branches: [main]
-    paths: ['website/url.txt', 'src/main.py', 'src/remotive.py', 'src/config.py', 'src/extractor.py', 'src/api_client.py', 'src/state.py', 'website/platform.json', '.github/workflows/timer.yml']
-
-env:
-  # Source format: YYYY-MM-DD HH:MM:SS (no offset). Compare recorded dates with today in India.
-  discovered_on: "2" # 1 = today, 2 = today and yesterday.
-  previous_clear: "false" # true = replace, false = append unique URLs for this search.
-  WORKING: "on" # Set to "off" to pause scraping.
-
+    paths: ['config.json','src/**','frontend/**','website/search-response.json','.github/workflows/timer.yml','.github/workflows/pages.yml']
 permissions:
   actions: read
   contents: write
   pages: write
   id-token: write
-
 jobs:
-  settings:
-    if: github.event.repository.visibility == 'public' || github.event.repository.private == false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions: {}
-    outputs:
-      ready: ${{ steps.config.outputs.ready }}
-    steps:
-      - id: config
-        name: Check scraping switch
-        shell: bash
-        run: |
-          ready=false
-          case "$WORKING" in
-            off) reason="Paused by WORKING=off." ;;
-            on) ready=true; reason="Public API collection enabled." ;;
-            *) echo "::error::WORKING must be on or off"; exit 1 ;;
-          esac
-          echo "ready=$ready" >> "$GITHUB_OUTPUT"
-          echo "$reason" >> "$GITHUB_STEP_SUMMARY"
-  scrape:
-    needs: settings
-    if: needs.settings.outputs.ready == 'true'
+  heartbeat:
     uses: ./.github/workflows/pages.yml
+    with:
+      mode: ${{ inputs.mode || 'normal' }}
     secrets: inherit

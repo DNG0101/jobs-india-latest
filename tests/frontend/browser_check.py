@@ -19,7 +19,9 @@ with tempfile.TemporaryDirectory() as temp:
     rows = [{"serial": n, "day": day, "expires": int(time.time()) + 300,
              "fields": {"title": title, "discovered_on": day}} for n, title in [(1, "A"), (3, "B")]]
     source = {"name": "Prices", "template": "{serial}. {title}", "records": rows}
-    (root / "records.json").write_text(json.dumps({"timezone": "UTC", "saved": source, "live": source}))
+    cfg=json.loads(Path("tests/fixtures/remotive-config.json").read_text())
+    ui={key:cfg[key] for key in ("application","pagination","display","copy")}
+    (root / "records.json").write_text(json.dumps({**ui, "timezone": "UTC", "saved": source, "live": source}))
     (root / "date-window.json").write_text('{"discovered_on":2}')
     test = """<script type="module">
       await import('./app.js');
@@ -31,11 +33,11 @@ with tempfile.TemporaryDirectory() as temp:
       let copied;
       Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
       await get('copy').onclick();
-      check(copied === '1. A\\n\\n3. B');
-      get('first').value = 3; await get('copy').onclick(); check(copied === '3. B');
+      check(copied === '1.title:A,discovered_on:DAY\\n3.title:B,discovered_on:DAY');
+      get('first').value = 3; await get('copy').onclick(); check(copied === '3.title:B,discovered_on:DAY');
       await fetch('/passed', {method:'POST'});
     </script>"""
-    (root / "index.html").write_text(Path("frontend/index.html").read_text().replace("</body>", test + "</body>"))
+    (root / "index.html").write_text(Path("frontend/index.html").read_text().replace("</body>", test.replace("DAY",day) + "</body>"))
     passed = threading.Event()
 
     class ResultHandler(SimpleHTTPRequestHandler):

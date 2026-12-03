@@ -1,81 +1,111 @@
-"""Run the collector from the repository root with python -m src.main."""
+"""Process a reserved source attempt or rebuild from durable records."""
 import argparse
 import http.client
 import json
 import os
 import time
 from pathlib import Path
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 from zoneinfo import ZoneInfo
-
-from .api_client import allow_request, download
+from . import batches, scheduler
+from .checkpoint import checkpoint
+from .api_client import fetch_configured
 from .config import load_config
-from .extractor import digest, extract, project
-from .state import STATE, ingest, write_json
+from .extractor import configured_rows, digest, project
+from .state import STATE, TTL, ingest, write_json
+
+SAVED_FIELDS={"title":"title","company":"company_name","location":"locations","skills":"skills","seniority":"seniority","job_type":"job_type","discovered_on":"discovered_on","url":"url"}
 
 
-def main(live):
-    config = load_config()
-    zone = ZoneInfo(config["timezone"])
-    now = int(time.time())
-    state = json.loads(STATE.read_text()) if STATE.exists() else {"version": 1, "sources": {}}
-    if state["version"] != 1:
-        raise ValueError("Unsupported state version")
-    scope = Path("website/url.txt").read_text().strip()
-    output = {}
-    failed = False
-    run_id = os.getenv("GITHUB_RUN_ID", "")
-    for name in ("saved", "live"):
-        spec = config[name]
-        scope_key = digest([scope if name == "saved" or spec.get("adapter") == "remotive" else "", spec.get("url"), spec["identity"], spec["fields"], spec.get("records_path")])
-        bucket = state["sources"].get(name)
-        if bucket is None or bucket["scope"] != scope_key:
-            bucket = {"scope": scope_key, "seen": {}, "counters": {}, "records": {}}
-            state["sources"][name] = bucket
-        ingest(bucket, [], now, zone)
-        if name == "saved":
-            saved = json.loads(Path("build/direct-jobs.json").read_text())
-            times_path = os.getenv("SAVED_TIMES")
-            timestamps = json.loads(Path(times_path).read_text()) if times_path else {}
-            ingest(bucket, project(saved, spec), now, zone, replace=True, timestamps=timestamps)
-        elif live and (not run_id or bucket.get("last_run") != run_id):
-            if not allow_request(state, spec["url"], now):
-                print("Remotive request allowance reached. Publishing the current checkpoint.")
-            else:
-                try:
-                    body = download(spec["url"])
-                    batch = extract(json.loads(body), spec)
-                    now_live = int(time.time())
-                    ingest(bucket, batch, now_live, zone, os.getenv("PREVIOUS_CLEAR") == "true")
-                    bucket["last_run"] = run_id
-                    if os.getenv("REMOTIVE_RESPONSE_PATH"):
-                        Path(os.environ["REMOTIVE_RESPONSE_PATH"]).write_bytes(body)
-                    print(f"Fetched one response. Matched {len(batch)} rows.")
-                except (HTTPError, URLError, TimeoutError, http.client.HTTPException, OSError, ValueError, KeyError, TypeError, IndexError) as exc:
-                    failed = True
-                    reason = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
-                    print(f"::warning::Source update failed ({reason}). Retaining unexpired records.")
-        records = sorted(bucket["records"].values(), key=lambda r: (r["day"], r["serial"]))
-        output[name] = {"name": spec["name"], "template": spec["copy_template"], "attribution": spec.get("attribution", ""), "records": records}
-        if name == "saved":
-            # Keep the historical public data file usable by existing readers.
-            rows = [dict(r["fields"], company_name=r["fields"].get("company"), locations=r["fields"].get("location")) for r in records]
-            write_json("build/direct-jobs.json", rows)
-        else:
-            rows = [dict(r["fields"], company_name=r["fields"].get("company"), candidate_required_location=r["fields"].get("location")) for r in records]
-            write_json("build/jobs.json", rows)
+def integrity(state):
+    if state["version"]!=1:raise ValueError("Unsupported checkpoint")
+    for bucket in state["sources"].values():
+        serials=set()
+        for key,(first,day,serial) in bucket["seen"].items():
+            if (day,serial) in serials or not 1<=serial<=bucket["counters"][day]:
+                raise ValueError("Invalid serial checkpoint")
+            serials.add((day,serial))
+            if key in bucket["records"]:
+                r=bucket["records"][key]
+                if [r["first_seen"],r["day"],r["serial"]]!=[first,day,serial] or r["expires"]!=first+TTL:
+                    raise ValueError("Invalid expiry checkpoint")
+        if bucket["records"].keys()-bucket["seen"].keys():
+            raise ValueError("Unindexed active record")
+
+
+def main(live=False):
+    started=time.monotonic()
+    c=load_config()
+    zone=ZoneInfo(c["application"]["timezone"])
+    now=int(time.time())
+    state=json.loads(STATE.read_text()) if STATE.exists() else {"version":1,"sources":{}}
+    integrity(state)
+    s=scheduler.load()
+    src,e=c["source"],c["extraction"]
+    window=e["discovered_on"]
+    write_json("build/date-window.json",{"discovered_on":window})
+    output={}
+    failed=False
+    for name in ("saved","live"):
+        saved=name=="saved"
+        scope=src["search_url"] if saved or src["adapter"]=="remotive" else ""
+        legacy=digest([scope,None if saved else src["api_url"],["url"],SAVED_FIELDS if saved else e["fields"],None if saved else e["records_path"]])
+        key=legacy if saved else digest([legacy,src["source_id"],src["method"],src["query_parameters"],src["request_body"],e["identity_fields"],c["deduplication"]["identifier_priority"]])
+        bucket=state["sources"].get(name)
+        if bucket and bucket["scope"]==legacy:
+            bucket["scope"]=key
+        if not bucket or bucket["scope"]!=key:
+            bucket=state["sources"][name]={"scope":key,"seen":{},"counters":{},"records":{}}
+        ingest(bucket,[],now,zone)
+        options={"start":c["serial_number"]["start"],"update":c["deduplication"]["update_existing_records"]}
+        if saved:
+            rows=json.loads(Path("build/direct-jobs.json").read_text())
+            times=os.getenv("SAVED_TIMES")
+            ingest(bucket,project(rows,{"identity":["url"],"fields":SAVED_FIELDS}),now,zone,replace=True,
+                   timestamps=json.loads(Path(times).read_text()) if times else {},**options)
+        elif live:
+            if not c["scraping"]["enabled"] or not s["outstanding_request"] or s["last_run"]!=os.getenv("GITHUB_RUN_ID"):
+                raise ValueError("An eligible durable request reservation is required")
+            try:
+                batch,invalid=configured_rows(fetch_configured(src,c["safety"]),c)
+                def persist_partial():
+                    integrity(state)
+                    s.update(partial=True,pending_publication=True,last_processed=int(time.time()))
+                    write_json(STATE,state)
+                    write_json(scheduler.PATH,s)
+                    if os.environ.get("GITHUB_ACTIONS")=="true":
+                        checkpoint()
+                batches.apply(bucket,batch,int(time.time()),zone,options,c,
+                              e["previous_clear"] and not invalid,persist_partial)
+                s["partial"]=bool(invalid)
+                print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
+            except (ValueError,KeyError,IndexError,TypeError,OSError,URLError,http.client.HTTPException,RecursionError) as exc:
+                failed=True
+                print(f"::warning::Source attempt failed ({type(exc).__name__}); keeping unexpired records.")
+            scheduler.finish(c,s,not failed,int(time.time()))
+        records=sorted(bucket["records"].values(),key=lambda r:(r["day"],r["serial"]))
+        output[name]={"name":"Saved direct jobs" if saved else c["application"]["name"],"attribution":"Remotive" if saved else src["attribution"],"records":records,
+                      "dates":sorted({r["day"] for r in records})}
+        rows=[dict(r["fields"],company_name=r["fields"].get("company"),**{("locations" if saved else "candidate_required_location"):r["fields"].get("location")}) for r in records]
+        write_json("build/"+("direct-jobs.json" if saved else "jobs.json"),rows)
         print(f"{name}: {len(records)} unexpired records")
-    output["default_dataset"] = "saved" if config["live"].get("adapter") == "remotive" else "live"
-    output["timezone"] = config["timezone"]
-    write_json("build/records.json", output)
-    write_json(STATE, state)
-    if os.getenv("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-            print(f"source_failed={str(failed).lower()}", file=out)
+    output.update(default_dataset="saved" if src["adapter"]=="remotive" else "live",timezone=c["application"]["timezone"],
+                  last_success=s["last_success"],partial=s.get("partial",False),**{k:c[k] for k in ("application","display","pagination","copy")})
+    integrity(state)
+    write_json("build/records.json",output)
+    if live or not STATE.exists() or json.loads(STATE.read_text())!=state or s["last_processed"] is None:
+        s["last_processed"]=int(time.time())
+    write_json(STATE,state)
+    write_json(scheduler.PATH,s)
+    if c["logging"]["performance_metrics"]:
+        print(f"Processing time: {time.monotonic()-started:.3f} seconds")
     return failed
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--live", action="store_true")
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--live",action="store_true")
+    import resource
+    memory=load_config()["optimization"]["memory_safety_limit_mb"]*1024**2
+    resource.setrlimit(resource.RLIMIT_AS,(memory,memory))
     main(parser.parse_args().live)

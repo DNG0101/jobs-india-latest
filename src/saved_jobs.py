@@ -50,7 +50,8 @@ def matching_jobs(payload):
 
 
 def main():
-    paths = [SOURCE, SNAPSHOT, CONFIG]
+    paths = [SOURCE, SNAPSHOT, CONFIG, "config.json"]
+    previous_scope = None
     commits = git("rev-list", "--timestamp", "--first-parent", "--reverse", "HEAD", "--", *paths)
     jobs = {}
     first_seen = {}
@@ -64,14 +65,20 @@ def main():
             metadata, path = entry.split("\t", 1)
             tree[path] = metadata.split()[-1]
         previously_replacing = replace
-        if tree.get(CONFIG) != previous.get(CONFIG):
+        if "config.json" in tree:
+            cfg = json.loads(git("cat-file", "blob", tree["config.json"]))
+            scope = cfg["source"]["search_url"]
+            replace = cfg["extraction"]["previous_clear"]
+        else:
+            scope = git("cat-file","blob",tree[SOURCE]).strip() if SOURCE in tree else None
+        if "config.json" not in tree and tree.get(CONFIG) != previous.get(CONFIG):
             replace = replace_mode(tree.get(CONFIG))
-        if tree.get(SOURCE) != previous.get(SOURCE) or SNAPSHOT not in tree:
+        if scope != previous_scope or SNAPSHOT not in tree:
             jobs.clear()
             first_seen.clear()
             active_snapshot = None
         snapshot_changed = tree.get(SNAPSHOT) != previous.get(SNAPSHOT)
-        if snapshot_changed and SOURCE in tree:
+        if snapshot_changed and scope:
             active_snapshot = tree.get(SNAPSHOT)
         if active_snapshot and (snapshot_changed or (replace and not previously_replacing)):
             batch = json.loads(git("cat-file", "blob", active_snapshot))
@@ -80,6 +87,7 @@ def main():
             for job in matching_jobs(batch):
                 jobs[job["url"]] = job
                 first_seen.setdefault(job["url"], int(timestamp))
+        previous_scope = scope
         previous = tree
     Path("build").mkdir(exist_ok=True)
     Path("build/direct-jobs.json").write_text(json.dumps(list(jobs.values()), ensure_ascii=False, indent=2) + "\n")

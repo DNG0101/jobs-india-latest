@@ -4,11 +4,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 
-SEARCH_FILE = Path(__file__).resolve().parents[1] / "website" / "url.txt"
-
-
-def search_settings():
-    url = SEARCH_FILE.read_text(encoding="utf-8").strip()
+def search_settings(url):
     parsed = urlsplit(url)
     if (parsed.scheme, parsed.netloc, parsed.path.rstrip("/")) != ("https", "remotive.com", "/remote-jobs"):
         raise ValueError("website/url.txt must contain one Remotive remote-jobs search URL")

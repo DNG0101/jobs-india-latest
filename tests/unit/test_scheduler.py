@@ -1,0 +1,54 @@
+import unittest
+from unittest.mock import patch
+from src.config import load_config, validate
+from src.scheduler import decide, finish, load
+from src.extractor import configured_rows
+
+
+class Heartbeat(unittest.TestCase):
+    def setUp(self):
+        self.cfg=load_config("tests/fixtures/remotive-config.json")
+        with patch("src.scheduler.PATH") as path:
+            path.exists.return_value=False
+            self.state=load()
+        self.state["remotive_attempts"]=[]
+        self.cfg["source"].update(adapter="generic",api_url="https://example.org/jobs")
+        self.cfg["scraping"]["enabled"]=True
+
+    def test_interval_failure_no_catchup_and_breaker(self):
+        for i in range(3):
+            now=i*10800+100
+            self.assertTrue(decide(self.cfg,self.state,"normal",now,str(i)))
+            finish(self.cfg,self.state,False,now)
+            self.assertFalse(decide(self.cfg,self.state,"normal",now+1,"other"))
+        self.assertEqual(self.state["circuit"],"open")
+        self.assertFalse(decide(self.cfg,self.state,"immediate",now+2,"extra"))
+        self.assertTrue(decide(self.cfg,self.state,"normal",now+100000,"delayed"))
+        finish(self.cfg,self.state,True,now+100000)
+        self.assertFalse(decide(self.cfg,self.state,"normal",now+100001,"later"))
+
+    def test_disabled_empty_and_manual(self):
+        self.cfg["scraping"]["enabled"]=False
+        self.cfg["source"]["api_url"]=""
+        validate(self.cfg)
+        for mode in ("immediate","normal","recovery","cleanup","publication","test","validate"):
+            self.assertFalse(decide(self.cfg,self.state,mode,100,"manual"))
+        self.cfg["scraping"]["enabled"]=True
+        with self.assertRaises(ValueError):validate(self.cfg)
+
+    def test_initial_delay_and_crash(self):
+        self.cfg["scraping"]["run_on_initial_setup"]=False
+        self.assertFalse(decide(self.cfg,self.state,"normal",0,"one"))
+        self.assertTrue(decide(self.cfg,self.state,"immediate",5,"two"))
+        self.assertFalse(decide(self.cfg,self.state,"normal",6,"three"))
+        self.assertEqual(self.state["consecutive_failures"],1)
+
+    def test_validation_and_generic_identity(self):
+        self.cfg["scraping"]["interval_minutes"]=31
+        with self.assertRaises(ValueError):validate(self.cfg)
+        self.cfg["scraping"]["interval_minutes"]=30
+        self.cfg["safety"]["tls_verification"]=False
+        with self.assertRaises(ValueError):validate(self.cfg)
+        row={"title":"A","company_name":"B","url":"https://example.org/1"}
+        batch,invalid=configured_rows({"jobs":[{},row]},self.cfg)
+        self.assertEqual((len(batch),invalid),(1,1))

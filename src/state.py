@@ -6,7 +6,7 @@ TTL = 48 * 3600
 STATE = Path("data/state.json")
 
 
-def ingest(bucket, projected, now, zone, replace=False, timestamps=None):
+def ingest(bucket, projected, now, zone, replace=False, timestamps=None, start=1, update=True):
 
     incoming = set()
     for key, values in projected:
@@ -16,11 +16,11 @@ def ingest(bucket, projected, now, zone, replace=False, timestamps=None):
         if key not in bucket["seen"]:
             first = min(now, timestamps.get(values.get("url"), now)) if timestamps else now
             day = datetime.fromtimestamp(first, zone).date().isoformat()
-            serial = bucket["counters"].get(day, 0) + 1
+            serial = bucket["counters"].get(day, start - 1) + 1
             bucket["counters"][day] = serial
             bucket["seen"][key] = [first, day, serial]
         first, date, serial = bucket["seen"][key]
-        if now < first + TTL:
+        if now < first + TTL and (update or key not in bucket["records"]):
             bucket["records"][key] = dict(first_seen=first, expires=first + TTL, day=date,
                                           serial=serial, fields=values)
     for key, record in list(bucket["records"].items()):
@@ -32,5 +32,10 @@ def write_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     draft = path.with_suffix(".tmp")
-    draft.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
+    blob=(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    if path == STATE and len(blob)>16*1024*1024:
+        raise ValueError("Checkpoint exceeds repository budget")
+    if path.exists() and path.read_bytes()==blob:
+        return
+    draft.write_bytes(blob)
     draft.replace(path)
