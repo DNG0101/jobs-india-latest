@@ -102,8 +102,10 @@ function render(reset=false){
   }
   const {cfg,status}=model,meta=cfg.datasets[dataset],display=cfg.display;
   const byDay=new Map([[today,[]]]);
+  let outsideWindow=0;
   for(const [d,records] of model.records){
     const active=records.filter(r=>eligible(r,now));
+    if(dataset==='saved' && d<=today)outsideWindow+=records.filter(r=>r.dataset===dataset && Date.parse(r.expires_at)>now).length-active.length;
     if(active.length)byDay.set(d,active);
   }
   if(!byDay.has(day)){day=today;reset=true;el('dateTitle').textContent=fullFmt.format(now);el('today').hidden=false;}
@@ -112,7 +114,7 @@ function render(reset=false){
   const list=byDay.get(day).sort((a,b)=>a.serial_number-b.serial_number);
   const lo=list[0]?.serial_number,hi=list.at(-1)?.serial_number;
   shown=display.row_order==='serial_descending'?[...list].reverse():list;
-  const key=JSON.stringify([model.version,dataset,today,day,days.map(d=>[d,byDay.get(d).length]),shown.map(r=>r.serial_number)]);
+  const key=JSON.stringify([model.version,dataset,today,day,outsideWindow,days.map(d=>[d,byDay.get(d).length]),shown.map(r=>r.serial_number)]);
   if(!reset && signature===key)return;
   signature=key;
   const noun=cfg.application.record_name_plural.toLocaleLowerCase('en');
@@ -146,12 +148,15 @@ function render(reset=false){
     return tr;
   }));
   el('empty').textContent=day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
+  const note=el('visibilityNote');
+  note.textContent=outsideWindow ? outsideWindow+' unexpired saved '+noun+' outside the '+cfg.discovery_days+'-day discovery window. This dataset reads website/search-response.json.' : '';
+  note.hidden=!!list.length || !outsideWindow;
   el('empty').hidden=!!list.length;el('scroll').hidden=!list.length;
   el('tools').hidden=!cfg.copy.enabled;
   for(const id of ['first','last']){
     const input=el(id);input.parentElement.hidden=!cfg.copy.range_selection;
     input.min=lo??1;input.max=hi??'';input.disabled=!list.length;
-    if(reset || rangeContext!==dataset+day || !list.length)input.value=(id==='first'?lo:hi)??'';
+    if(reset || rangeContext!==dataset+day || !list.length || (input.value!=='' && (input.valueAsNumber<lo || input.valueAsNumber>hi)))input.value=(id==='first'?lo:hi)??'';
   }
   rangeContext=dataset+day;el('feedback').textContent='';el('fallback').hidden=true;selection();
   el('credit').textContent=meta.attribution+(dataset==='live'?' · One source response per scrape.':'');

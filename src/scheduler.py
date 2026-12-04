@@ -82,7 +82,7 @@ def publication(c,s,mode,now):
     s["pending_publication"]=digest!=s["published_digest"]
     return c["publishing"]["enabled"] and (mode=="publication" or
         (s["pending_publication"] and (mode=="recovery" or
-         (s["publication_failures"]<=c["recovery"]["publication_max_retries"] and now>=s["publication_after"]))))
+         now>=s["publication_after"])))
 
 
 def cli():
@@ -108,6 +108,8 @@ def cli():
         s["publication_failures"]+=1
         cfg=c["recovery"]
         delay=cfg["retry_backoff_seconds"]*2**min(s["publication_failures"]-1,cfg["publication_max_retries"])
+        if s["publication_failures"] >= cfg["publication_max_retries"]:
+            delay=max(delay, c["scraping"]["interval_minutes"]*60)
         s["publication_after"]=now+delay+random.randint(0,cfg["retry_backoff_seconds"])
     write_json(PATH,s)
 

@@ -12,7 +12,7 @@ from .api_client import fetch_configured
 from .config import load_config
 from .reverse_batch import ReverseBatch
 from .extractor import project_response, digest
-from .saved_jobs import read_saved_batch
+from .saved_jobs import SNAPSHOT, git, read_saved_batch
 from .state import write_json
 from .identity import evidence
 from .ledger import Ledger
@@ -20,15 +20,15 @@ from .ledger import Ledger
 SAVED_FIELDS={"title":"title","company":"company_name","location":"locations","skills":"skills","seniority":"seniority","job_type":"job_type","discovered_on":"discovered_on","url":"url"}
 
 
-def main(live=False):
+def main(live=False, *, check_saved=False):
     ledger=Ledger()
     try:
-        return process(ledger,live)
+        return process(ledger,live,check_saved)
     finally:
         ledger.sql.close()
 
 
-def process(ledger,live):
+def process(ledger,live,check_saved):
     started=time.monotonic()
     c=load_config()
     now=int(time.time())
@@ -49,7 +49,12 @@ def process(ledger,live):
         key=legacy if saved else digest([legacy,src["source_id"],src["method"],src["query_parameters"],src["request_body"],e["identity_fields"],c["deduplication"]["identifier_priority"]])
         if not saved and e["record_structure"] not in ("auto","array"):
             key=digest([key,e["record_structure"]])
-        if saved and live:
+        import_saved = live
+        revision = None
+        if saved and check_saved and c["scraping"]["enabled"] and src["adapter"] == "remotive":
+            revision = git("rev-list", "-1", "HEAD", "--", SNAPSHOT, "config.json").strip()
+            import_saved = bool(revision and revision != s.get("saved_input_revision"))
+        if saved and import_saved and src["adapter"] == "remotive":
             try:
                 rows,_=read_saved_batch()
                 projected=[]
@@ -62,7 +67,9 @@ def process(ledger,live):
                 print(f"::warning::Saved snapshot unavailable ({type(exc).__name__}); keeping its checkpoint.")
             else:
                 batches.apply(ledger,name,key,projected,now,c,True,True,ledger.save)
-        elif live:
+                if revision:
+                    s["saved_input_revision"] = revision
+        elif not saved and live:
             try:
                 def persist_partial():
                     ledger.save()
@@ -111,4 +118,6 @@ if __name__=="__main__":
     import resource
     memory=load_config()["optimization"]["memory_safety_limit_mb"]*1024**2
     resource.setrlimit(resource.RLIMIT_AS,(memory,memory))
-    main(parser.parse_args().live)
+    parser.add_argument("--check-saved", action="store_true")
+    args = parser.parse_args()
+    main(args.live, check_saved=args.check_saved)

@@ -68,7 +68,9 @@ class Heartbeat(unittest.TestCase):
                 Path("dist/index.html").write_text("changed")
                 self.assertTrue(publication(self.cfg,self.state,"normal",103))
                 self.state["publication_failures"]=4
-                self.assertFalse(publication(self.cfg,self.state,"normal",10000))
+                self.state["publication_after"]=10000
+                self.assertFalse(publication(self.cfg,self.state,"normal",9999))
+                self.assertTrue(publication(self.cfg,self.state,"normal",10000))
                 self.assertTrue(publication(self.cfg,self.state,"recovery",10000))
                 self.cfg["publishing"]["enabled"]=False
                 self.assertFalse(publication(self.cfg,self.state,"publication",10000))

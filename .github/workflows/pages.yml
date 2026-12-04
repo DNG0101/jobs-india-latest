@@ -46,6 +46,7 @@ jobs:
       - name: Process eligible inputs or maintain checkpoint
         if: steps.plan.outcome == 'success'
         env:
+          MODE: ${{ inputs.mode || 'publication' }}
           FETCH: ${{ steps.plan.outputs.fetch }}
           SOURCE_TOKEN: ${{ secrets[steps.plan.outputs.secret] }}
           REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/source-response.json
@@ -53,6 +54,7 @@ jobs:
           set -o pipefail
           args=()
           if [[ "$FETCH" == true ]]; then args+=(--live); fi
+          if [[ "$MODE" == normal || "$MODE" == immediate ]]; then args+=(--check-saved); fi
           timeout --signal=TERM 600s python3.12 -m src.main "${args[@]}" | tee "$RUNNER_TEMP/process.log"
           if python3.12 -c 'from src.config import load_config; raise SystemExit(not load_config()["logging"]["workflow_summary"])'; then cat "$RUNNER_TEMP/process.log" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Stage public content and check deployment eligibility

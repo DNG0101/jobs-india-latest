@@ -4,11 +4,11 @@
 <body><main><header><div><h1 id="title">Latest Job Updates</h1><p id="pub" role="status">Loading publication…</p></div>
 <label>Dataset<select id="source" disabled></select></label></header>
 <p id="alert" role="status" hidden></p>
-<section class="metrics" aria-label="Availability"><div><span id="totalLabel">Total available jobs</span><strong id="total">—</strong><span id="allDates"></span></div><div><span>Available serial range</span><strong id="range">—</strong></div><div><span>Last successful scrape · IST</span><strong id="lastUpdate">—</strong></div></section>
+<section class="metrics" aria-label="Availability"><div><span id="totalLabel">Total available jobs</span><strong id="total">—</strong><span id="allDates"></span></div><div><span>Available serial range</span><strong id="range">—</strong></div><div><span>Last successful API scrape · IST</span><strong id="lastUpdate">—</strong></div></section>
 <section class="panel"><div class="dayhead"><h2 id="dateTitle">Records by date</h2><span id="today">Today · IST</span></div>
 <nav id="days" aria-label="Select a scrape date"></nav>
 <div id="tools"><label>From S.No.<input id="first" type="number" min="1" step="1" inputmode="numeric"></label><label>To S.No.<input id="last" type="number" min="1" step="1" inputmode="numeric"></label>
 <button id="copy" disabled>Copy</button><span id="selection" aria-live="polite"></span></div>
 <p id="feedback" role="status"></p><textarea id="fallback" aria-label="Text to copy" hidden readonly></textarea>
-<p id="empty" role="status">Loading records…</p><div id="scroll" tabindex="0" aria-label="Scrollable records table" hidden><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></section>
+<p id="empty" role="status">Loading records…</p><p id="visibilityNote" hidden></p><div id="scroll" tabindex="0" aria-label="Scrollable records table" hidden><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></section>
 <footer id="credit"></footer></main><script type="module" src="./app.js"></script></body></html>

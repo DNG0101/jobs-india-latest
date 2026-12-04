@@ -33,6 +33,9 @@ with tempfile.TemporaryDirectory() as temp:
                               row("2026-12-02","22:00:00",1,"Yesterday","https://example.org/y"),
                               row("2026-12-03","00:00:00",1,"A","https://example.org/a"),
                               row("2026-12-03","00:00:01",3,"B","javascript:alert(1)")]})
+    old = row("2026-12-02","23:55:00",4,"Older discovery","https://example.org/older")
+    old["fields"]["discovered_on"]="2026-12-01 10:00:00"
+    src["saved"]["records"].append(old)
     write_json(base/"build/records.json",src)
     publish(Path("frontend"),base/"build",root,config=cfg,runtime={"consecutive_failures":0})
     cfg["application"]["name"]="New snapshot"
@@ -55,6 +58,7 @@ with tempfile.TemporaryDirectory() as temp:
     try{
       await import('./app.js');
       check(get('empty').textContent==='No jobs available for today yet.' && get('total').textContent==='0','empty today');
+      check(!get('visibilityNote').hidden && get('visibilityNote').textContent.startsWith('1 unexpired saved'), 'discovery window explanation');
       check(days()[0]==='2026-12-03','today first');
       get('days').lastChild.click();
       check(get('total').textContent==='1' && get('rows').textContent.includes('Saved'),'yesterday');
