@@ -119,7 +119,7 @@ function render(reset=false){
   signature=key;
   const noun=cfg.application.record_name_plural.toLocaleLowerCase('en');
   el('title').textContent=cfg.application.name;document.title=cfg.application.name;
-  el('totalLabel').textContent='Total available '+noun+':';
+  el('totalLabel').textContent='Total available '+noun+' · '+shortFmt.format(Date.parse(day+'T12:00:00Z'));
   el('allDates').textContent=[...byDay.values()].reduce((n,rows)=>n+rows.length,0)+' across all dates';
   el('total').textContent=list.length;el('range').textContent=list.length?lo+'–'+hi:'—';
   el('total').parentElement.hidden=!display.show_total_records;

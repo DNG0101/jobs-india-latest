@@ -39,12 +39,22 @@ with tempfile.TemporaryDirectory() as temp:
     write_json(base/"build/records.json",src)
     publish(Path("frontend"),base/"build",root,config=cfg,runtime={"consecutive_failures":0})
     cfg["application"]["name"]="New snapshot"
+    src["partial"]=True
+    src["live"]["records"].append(row("2026-12-03","00:01:00",500,"New job","https://example.org/new"))
+    write_json(base/"build/records.json",src)
     publish(Path("frontend"),base/"build",root/"next",config=cfg,runtime={"consecutive_failures":0})
     bundle, = root.glob("app.*.js")
     html=(root/"index.html").read_text().replace(f'<script type="module" src="./{bundle.name}"></script>', '')
     test="""<script type="module">
     const get=id=>document.getElementById(id), days=()=>[...get('days').children].map(b=>b.dataset.date);
     const check=(b,msg)=>{if(!b)throw Error(msg)};
+    function counts(expected,total,range){
+      const buttons=[...get('days').children];
+      check(buttons.length===Object.keys(expected).length && buttons.every(b=>
+        b.textContent.endsWith(' ('+expected[b.dataset.date]+')')), 'date navigation counts');
+      check(get('total').textContent===String(total) && get('range').textContent===range &&
+        get('rows').children.length===total, 'selected count, range and table disagree');
+    }
     const pause=ms=>new Promise(r=>setTimeout(r,ms));
     let now=Date.parse('2026-12-03T00:10:00+05:30'), stage='old';
     Date.now=()=>now;
@@ -69,6 +79,7 @@ with tempfile.TemporaryDirectory() as temp:
       if(!sessionStorage.reloaded){sessionStorage.reloaded='yes';location.reload();}
       else{
         get('source').value='live';get('source').onchange();
+        counts({'2026-12-03':2,'2026-12-02':1,'2026-12-01':1},2,'1–3');
         check(days().length===3 && get('rows').children.length===2,'three dates');
         check(get('rows').querySelectorAll('a').length===1,'safe links');
         let copied;Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
@@ -78,12 +89,18 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('title').textContent!=='New snapshot' && !get('alert').hidden,'mixed snapshot rejected');
         stage='new';now+=6500;await pause(1700);
         check(get('title').textContent==='New snapshot' && get('alert').hidden,'snapshot recovered');
+        counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–500');
+        check(get('pub').textContent.includes('Partial source update'),'partial snapshot counted');
         get('days').lastChild.click();
         now=Date.parse('2026-12-03T23:59:00+05:30');await pause(1300);
         check(!days().includes('2026-12-01') && get('days').firstChild.getAttribute('aria-current')==='date','expired date removed');
         get('days').lastChild.click();now=Date.parse('2026-12-04T00:00:00+05:30');await pause(1400);
         check(days()[0]==='2026-12-04' && get('days').firstChild.getAttribute('aria-current')==='date' &&
               get('total').textContent==='0' && get('copy').disabled,'midnight generated empty today');
+        counts({'2026-12-04':0,'2026-12-03':3,'2026-12-02':1},0,'—');
+        now=Date.parse('2026-12-05T00:00:00+05:30');await pause(1400);
+        get('days').lastChild.click();
+        counts({'2026-12-05':0,'2026-12-03':2},2,'3–500');
         await native('/passed',{method:'POST'});
       }
     }catch(error){await native('/failed',{method:'POST',body:String(error)});}
