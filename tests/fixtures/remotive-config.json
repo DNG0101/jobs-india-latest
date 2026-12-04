@@ -129,7 +129,8 @@
     "preserve_original_serial_numbers": true,
     "skip_expired_records": true,
     "normalize_embedded_newlines": true,
-    "clipboard_fallback": true
+    "clipboard_fallback": true,
+    "field_key_value_separators": {}
   },
   "safety": {
     "strict_config_validation": true,
@@ -175,7 +176,7 @@
     "remote_checkpointing": true,
     "checkpoint_batch_size": 100,
     "checkpoint_interval_seconds": 30,
-    "flush_pending_records_on_error": false,
+    "flush_pending_records_on_error": true,
     "recover_from_last_checkpoint": true,
     "independent_publication_recovery": true,
     "internal_operation_max_retries": 3,

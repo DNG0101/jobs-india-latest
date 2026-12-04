@@ -55,7 +55,10 @@ jobs:
           args=()
           if [[ "$FETCH" == true ]]; then args+=(--live); fi
           if [[ "$MODE" == normal || "$MODE" == immediate ]]; then args+=(--check-saved); fi
-          timeout --signal=TERM 600s python3.12 -m src.main "${args[@]}" | tee "$RUNNER_TEMP/process.log"
+          if ! timeout --kill-after=5s 600s python3.12 -m src.main "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log"; then
+            echo "::warning::Processing interrupted. Rebuilding this publication from the committed ledger."
+            python3.12 -m src.main --recover-interruption
+          fi
           if python3.12 -c 'from src.config import load_config; raise SystemExit(not load_config()["logging"]["workflow_summary"])'; then cat "$RUNNER_TEMP/process.log" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Stage public content and check deployment eligibility
         id: stage

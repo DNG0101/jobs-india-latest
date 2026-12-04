@@ -1,7 +1,23 @@
 """Checkpoint validated records without clearing a previous batch mid-update."""
 import time
 from itertools import islice
+from contextlib import contextmanager
 
+
+
+@contextmanager
+def atomic_record(ledger):
+    db = ledger.sql
+    if not db.in_transaction:
+        db.execute("BEGIN")
+    db.execute("SAVEPOINT ingestion")
+    try:
+        yield
+    except Exception:
+        db.execute("ROLLBACK TO ingestion")
+        raise
+    finally:
+        db.execute("RELEASE ingestion")
 
 
 def apply(ledger, name, scope, records, first, cfg, replace, complete, persist):
@@ -17,8 +33,10 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist):
     while offset<len(records):
         begin=time.monotonic()
         now=int(time.time())
-        for keys,fields in islice(iterator,size):
-            ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],seen)
+        limit=min(size,recovery["checkpoint_batch_size"]-since_save)
+        for keys,fields in islice(iterator,limit):
+            with atomic_record(ledger):
+                ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],seen)
             offset+=1
             since_save+=1
         elapsed=time.monotonic()-begin
@@ -32,4 +50,5 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist):
             persist()
             since_save=0
             last=time.monotonic()
-    ledger.finish_batch(name,scope,seen,replace,complete and ledger.conflicts==initial_conflicts)
+    with atomic_record(ledger):
+        ledger.finish_batch(name,scope,seen,replace,complete and ledger.conflicts==initial_conflicts)

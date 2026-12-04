@@ -33,6 +33,9 @@ with tempfile.TemporaryDirectory() as temp:
                               row("2026-12-02","22:00:00",1,"Yesterday","https://example.org/y"),
                               row("2026-12-03","00:00:00",1,"A","https://example.org/a"),
                               row("2026-12-03","00:00:01",3,"B","javascript:alert(1)")]})
+    src["live"]["records"][-1]["legacy_slot"]=True
+    src["live"]["records"][-2]["fields"]["title"]="A\nline"
+    cfg["copy"]["field_key_value_separators"]={"title":": "}
     old = row("2026-12-02","23:55:00",4,"Older discovery","https://example.org/older")
     old["fields"]["discovered_on"]="2026-12-01 10:00:00"
     src["saved"]["records"].append(old)
@@ -83,8 +86,18 @@ with tempfile.TemporaryDirectory() as temp:
         check(days().length===3 && get('rows').children.length===2,'three dates');
         check(get('rows').querySelectorAll('a').length===1,'safe links');
         let copied;Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
+        const range=(a,b)=>{get('first').value=a;get('last').value=b;get('first').oninput()};
+        for(const [a,b] of [['',3],['abc',3],[1.5,3],[-1,3],[0,3],[3,1],[1,4],[2,2]]){
+          range(a,b);check(get('copy').disabled,'invalid range '+a+' to '+b);
+        }
+        range(1,3);await get('copy').onclick();
+        check(copied===['1.title: A line,url:https://example.org/a','3.title: B,url:javascript:alert(1)'].join(String.fromCharCode(10)),'exact multiline text');
+        const writer=navigator.clipboard.writeText;
+        navigator.clipboard.writeText=async()=>{throw Error('denied')};
+        await get('copy').onclick();check(!get('fallback').hidden && get('fallback').value===copied,'manual copy');
+        navigator.clipboard.writeText=writer;
         get('first').value=3;get('first').oninput();await get('copy').onclick();
-        check(get('selection').textContent==='1 selected' && copied==='3.title:B,url:javascript:alert(1)','inclusive range');
+        check(get('selection').textContent==='1 selected' && get('rows').querySelectorAll('.selected').length===1 && copied==='3.title: B,url:javascript:alert(1)','inclusive range');
         stage='mixed';now+=6500;await pause(1700);
         check(get('title').textContent!=='New snapshot' && !get('alert').hidden,'mixed snapshot rejected');
         stage='new';now+=6500;await pause(1700);

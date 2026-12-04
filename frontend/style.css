@@ -3,3 +3,5 @@
 @media(max-width:600px){main{width:calc(100% - 1rem)}.metrics{grid-template-columns:1fr 1fr}.metrics div:last-child{grid-column:1/-1;padding-top:0}#tools{gap:.5rem}input{width:5.5rem}#selection{width:100%}header label,select{max-width:100%}}
 
 #recent{margin-top:1rem}.recentScroll{overflow:auto;max-height:65vh;margin-top:1rem}
+
+#rows .selected td{background:#eef7f2}#rows .selected td:first-child{box-shadow:inset 3px 0 var(--green)}

@@ -1,11 +1,9 @@
 """Process a reserved source attempt or rebuild from durable records."""
 import argparse
-import http.client
 import json
 import os
 import subprocess
 import time
-from urllib.error import URLError
 from . import batches, scheduler
 from .checkpoint import checkpoint
 from .api_client import fetch_configured
@@ -70,6 +68,7 @@ def process(ledger,live,check_saved):
                 if revision:
                     s["saved_input_revision"] = revision
         elif not saved and live:
+            processing=False
             try:
                 def persist_partial():
                     ledger.save()
@@ -79,10 +78,16 @@ def process(ledger,live,check_saved):
                         checkpoint()
                 with ReverseBatch() as batch:
                     invalid=fetch_configured(src,c["safety"],lambda file: project_response(file,c,batch))
+                    processing=True
                     batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial)
                     s["partial"]=bool(invalid or ledger.conflicts)
                     print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
-            except (ValueError,KeyError,IndexError,TypeError,OSError,URLError,http.client.HTTPException,RecursionError) as exc:
+            except Exception as exc:
+                # The active record and replacement cleanup have individual savepoints.
+                # Complete preceding records may safely be published on this attempt.
+                if processing:
+                    ledger.save()
+                    s.update(partial=True,pending_publication=True)
                 failed=True
                 print(f"::warning::Source attempt failed ({type(exc).__name__}); keeping unexpired records.")
             scheduler.finish(c,s,not failed,int(time.time()))
@@ -119,5 +124,15 @@ if __name__=="__main__":
     memory=load_config()["optimization"]["memory_safety_limit_mb"]*1024**2
     resource.setrlimit(resource.RLIMIT_AS,(memory,memory))
     parser.add_argument("--check-saved", action="store_true")
+    parser.add_argument("--recover-interruption", action="store_true")
     args = parser.parse_args()
+    if args.recover_interruption:
+        if args.live or args.check_saved:
+            parser.error("Recovery must run offline")
+        cfg=load_config()
+        state=scheduler.load()
+        if state["outstanding_request"]:
+            scheduler.finish(cfg,state,False,int(time.time()))
+        state.update(partial=True,pending_publication=True)
+        write_json(scheduler.PATH,state)
     main(args.live, check_saved=args.check_saved)

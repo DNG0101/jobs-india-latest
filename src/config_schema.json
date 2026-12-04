@@ -244,16 +244,16 @@
       "type": "bool"
     },
     "include_serial_number": {
-      "type": "bool"
+      "const": true
     },
     "include_column_names": {
-      "type": "bool"
+      "const": true
     },
     "include_separate_header": {
-      "type": "bool"
+      "const": false
     },
     "include_date_heading": {
-      "type": "bool"
+      "const": false
     },
     "include_extra_message": {
       "const": false
@@ -262,16 +262,16 @@
       "const": false
     },
     "serial_separator": {
-      "type": "string"
+      "const": "."
     },
     "field_separator": {
-      "type": "string"
+      "const": ","
     },
     "key_value_separator": {
-      "type": "string"
+      "const": ":"
     },
     "record_separator": {
-      "type": "string"
+      "const": "\n"
     },
     "preserve_original_serial_numbers": {
       "const": true
@@ -280,10 +280,13 @@
       "const": true
     },
     "normalize_embedded_newlines": {
-      "type": "bool"
+      "const": true
     },
     "clipboard_fallback": {
-      "type": "bool"
+      "const": true
+    },
+    "field_key_value_separators": {
+      "type": "mapping"
     }
   },
   "safety": {
@@ -409,7 +412,7 @@
       "type": "positive"
     },
     "flush_pending_records_on_error": {
-      "const": false
+      "const": true
     },
     "recover_from_last_checkpoint": {
       "const": true

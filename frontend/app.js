@@ -7,22 +7,22 @@ const dayAt = ms => dateFmt.format(ms);
 const text = v => v==null?'':Array.isArray(v)?v.map(text).join(', '):typeof v==='object'?JSON.stringify(v):String(v);
 const dayNumber = day => Date.parse(day+'T00:00:00Z')/86400000;
 let today=dayAt(Date.now()), day=today, model=null, dataset='saved', shown=[], signature='', busy=false, refreshAt=0;
-let loadError='', rangeContext='';
+let loadError='', rangeContext='', selectionRevision=0;
 
-async function read(name, query='') {
-  const response=await fetch('./data/'+name+'.json'+query,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+async function read(name, query='', signal) {
+  const response=await fetch('./data/'+name+'.json'+query,{cache:'no-store',signal});
   if(!response.ok) throw Error('Unavailable '+name);
   return response.arrayBuffer();
 }
 const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
-async function loadSnapshot() {
-  const index=decode(await read('dates'));
+async function loadSnapshot(signal) {
+  const index=decode(await read('dates','?t='+Date.now(),signal));
   if(index.schema_version!==1 || !/^[a-f0-9]{64}$/.test(index.snapshot) || !Array.isArray(index.dates) ||
      index.dates.some(d=>typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)) ||
      new Set(index.dates).size!==index.dates.length) throw Error('Invalid index');
   if(model?.version===index.snapshot) return model;
   async function part(name){
-    const bytes=await read(name,'?v='+index.snapshot);
+    const bytes=await read(name,'?v='+index.snapshot,signal);
     const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
     if(hash!==index.hashes[name]) throw Error('Mismatched public file');
     const data=decode(bytes);
@@ -49,8 +49,10 @@ function notice(){
 async function refresh(){
   if(busy)return;
   busy=true;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),20000);
   try {
-    const next=await loadSnapshot();
+    const next=await loadSnapshot(controller.signal);
     if(next!==model){
       if(!model)dataset=next.cfg.default_dataset;
       model=next;
@@ -61,7 +63,7 @@ async function refresh(){
     loadError='';
   } catch(error){ loadError=String(error); }
   finally {
-    busy=false;
+    clearTimeout(timeout);controller.abort();busy=false;
     refreshAt=Date.now()+(loadError?5:model.cfg.display.auto_refresh_seconds)*1000;
     render();notice();
   }
@@ -84,13 +86,16 @@ function cell(row,tag,value,url=false){
 }
 function selected(){
   const c=model.cfg.copy,lo=el('first').valueAsNumber,hi=el('last').valueAsNumber;
-  if(c.range_selection && (!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<Number(el('first').min)||hi>Number(el('last').max)||lo>hi))return [];
+  if(c.range_selection && (![el('first'),el('last')].every(input=>/^[0-9]+$/.test(input.value))||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<Number(el('first').min)||hi>Number(el('last').max)||lo>hi))return [];
   const now=Date.now();
   return shown.filter(r=>eligible(r,now) && (!c.range_selection||(lo<=r.serial_number&&r.serial_number<=hi)));
 }
 function selection(){
-  const n=selected().length;
-  el('selection').textContent=n+' selected';el('copy').disabled=!model.cfg.copy.enabled||n===0;
+  selectionRevision++;
+  const numbers=new Set(selected().map(r=>r.serial_number)), n=numbers.size;
+  for(const row of el('rows').rows)row.classList.toggle('selected',numbers.has(Number(row.dataset.serial)));
+  el('fallback').hidden=true;el('fallback').value='';el('feedback').textContent='';
+  el('selection').textContent=n+' selected'+(!n && shown.length && model.cfg.copy.range_selection ? ' · Enter a whole-number range containing an available serial.' : '');el('copy').disabled=!model.cfg.copy.enabled||n===0;
 }
 function render(reset=false){
   const now=Date.now(),clockDay=dayAt(now);
@@ -140,7 +145,7 @@ function render(reset=false){
   if(display.show_expiry_time)cell(header,'th','Expires · IST');
   el('head').replaceChildren(header);
   function recordRow(r){
-    const tr=document.createElement('tr');
+    const tr=document.createElement('tr');tr.dataset.serial=r.serial_number;
     if(display.show_serial_number)cell(tr,'td',(r.legacy_slot?meta.name+' · ':'')+r.serial_number);
     for(const col of meta.columns)cell(tr,'td',r.fields[col],true);
     if(display.show_scraped_time)cell(tr,'td',timeFmt.format(Date.parse(r.first_scraped_at)));
@@ -167,8 +172,9 @@ function render(reset=false){
   el('tools').hidden=!cfg.copy.enabled;
   for(const id of ['first','last']){
     const input=el(id);input.parentElement.hidden=!cfg.copy.range_selection;
+    const wasDisabled=input.disabled;
     input.min=lo??1;input.max=hi??'';input.disabled=!list.length;
-    if(reset || rangeContext!==dataset+day || !list.length || (input.value!=='' && (input.valueAsNumber<lo || input.valueAsNumber>hi)))input.value=(id==='first'?lo:hi)??'';
+    if(reset || rangeContext!==dataset+day || !list.length || wasDisabled)input.value=(id==='first'?lo:hi)??'';
   }
   rangeContext=dataset+day;el('feedback').textContent='';el('fallback').hidden=true;selection();
   el('credit').textContent=meta.attribution+(dataset==='live'?' · One source response per scrape.':'');
@@ -183,16 +189,17 @@ el('copy').onclick=async()=>{
   const meta=model.cfg.datasets[dataset];
   const lines=rows.map(r=>{
     const values=meta.columns.map(k=>{
-      let v=text(r.fields[k]);if(c.normalize_embedded_newlines)v=v.replace(/[\r\n]+/g,' ');
-      return c.include_column_names?k+c.key_value_separator+v:v;
+      let v=text(r.fields[k]);if(c.normalize_embedded_newlines)v=v.replace(/[\r\n\u2028\u2029]+/g,' ');
+      return c.include_column_names?k+(Object.hasOwn(c.field_key_value_separators??{},k)?c.field_key_value_separators[k]:c.key_value_separator)+v:v;
     });
-    return (c.include_serial_number?(r.legacy_slot?meta.name+' ':'')+r.serial_number+c.serial_separator:'')+values.join(c.field_separator);
+    return (c.include_serial_number?r.serial_number+c.serial_separator:'')+values.join(c.field_separator);
   });
   if(c.include_separate_header)lines.unshift(meta.columns.join(c.field_separator));
   if(c.include_date_heading)lines.unshift(day);
-  const content=lines.join(c.record_separator);
-  try{await navigator.clipboard.writeText(content);el('feedback').textContent='Copied '+rows.length+' records.';}
+  const content=lines.join(c.record_separator), revision=selectionRevision;
+  try{await navigator.clipboard.writeText(content);if(revision!==selectionRevision)return;el('feedback').textContent='Copied '+rows.length+' records.';}
   catch{
+    if(revision!==selectionRevision || rows.some(r=>!eligible(r,Date.now())))return;
     if(c.clipboard_fallback){el('fallback').value=content;el('fallback').hidden=false;el('fallback').select();el('feedback').textContent='Select and copy the text.';}
     else el('feedback').textContent='Clipboard unavailable.';
   }

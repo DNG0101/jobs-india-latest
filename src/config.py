@@ -41,7 +41,11 @@ def validate(c):
             fail()
         for key, child in rule.items():
             check(value[key], child, path+"."+key)
+    if isinstance(c,dict) and isinstance(c.get("copy"),dict):
+        c["copy"].setdefault("field_key_value_separators", {})
     check(c,schema,"config")
+    if any(not re.fullmatch(r":[ ]{0,8}", sep) for sep in c["copy"]["field_key_value_separators"].values()):
+        raise ValueError("Per-field separators must be a colon with optional spaces")
     s,e,d=c["source"],c["extraction"],c["deduplication"]
     if e["record_structure"] not in ("auto","array","object","map"):
         raise ValueError("Invalid record_structure")
