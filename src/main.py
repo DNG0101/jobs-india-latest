@@ -2,6 +2,7 @@
 from .watchdog import progress as signal_progress
 from .errors import (CheckpointError, ConcurrencyError, DuplicateIdentityError, ExtractionError,
                      PersistenceError, RecordValidationError, SourceResponseError, StateCorruptionError, classify, report)
+from .validation import RecordFaults
 import sqlite3
 import argparse
 import json
@@ -47,6 +48,7 @@ def process(ledger,live,check_saved):
     for name in ("saved","live"):
         signal_progress()
         saved=name=="saved"
+        faults=RecordFaults(name)
         scope=src["search_url"] if saved or src["adapter"]=="remotive" else ""
         legacy=digest([scope,None if saved else src["api_url"],["url"],SAVED_FIELDS if saved else e["fields"],None if saved else e["records_path"]])
         key=legacy if saved else digest([legacy,src["source_id"],src["method"],src["query_parameters"],src["request_body"],e["identity_fields"],c["deduplication"]["identifier_priority"]])
@@ -75,7 +77,7 @@ def process(ledger,live,check_saved):
                     raise
         if saved and import_saved and src["adapter"] == "remotive":
             try:
-                rows,_=read_saved_batch()
+                rows,_=read_saved_batch(faults)
                 projected=[]
                 for row in rows:
                     public={k:row[path] for k,path in SAVED_FIELDS.items()}
@@ -86,18 +88,20 @@ def process(ledger,live,check_saved):
                 report(classify(exc, ExtractionError))
             else:
                 prior_partial=s.get("partial",False)
-                batches.apply(ledger,name,key,projected,now,c,True,True,persist_partial,start_progress())
-                s["partial"]=prior_partial
+                batches.apply(ledger,name,key,projected,now,c,True,True,persist_partial,start_progress(),faults)
+                s.setdefault("invalid_records",{})[name]=faults.count
+                s["partial"]=prior_partial or bool(faults.count)
                 if revision:
                     s["saved_input_revision"] = revision
         elif not saved and live:
             processing=False
             try:
                 with ReverseBatch() as batch:
-                    invalid=fetch_configured(src,c["safety"],lambda file: project_response(file,c,batch))
+                    invalid=fetch_configured(src,c["safety"],lambda file: project_response(file,c,batch,faults))
                     processing=True
-                    batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial,start_progress())
-                    s["partial"]=bool(invalid or ledger.conflicts)
+                    batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial,start_progress(),faults)
+                    invalid=faults.count
+                    s["partial"]=bool(invalid or s.get("invalid_records",{}).get("saved") or ledger.conflicts)
                     if invalid:
                         report(RecordValidationError())
                     print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
@@ -111,6 +115,7 @@ def process(ledger,live,check_saved):
                     s.update(partial=True,pending_publication=True)
                 failed=True
                 report(classify(exc, PersistenceError if processing else SourceResponseError))
+            s.setdefault("invalid_records",{})[name]=faults.count
             scheduler.finish(c,s,not failed,int(time.time()))
     ledger.expire(int(time.time()))
     if ledger.conflicts:

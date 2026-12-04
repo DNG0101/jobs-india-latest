@@ -59,5 +59,5 @@ def evidence(namespace, identifiers, fields, fingerprint_fields):
             values.append((name,val))
     fp=digest(["fields",sorted(values)]) if len(values)>=2 else None
     if not (strong or url or fp):
-        raise RecordValidationError("Insufficient identity evidence")
+        raise RecordValidationError.issue("insufficient stable identity evidence")
     return [strong,url,fp,legacy]

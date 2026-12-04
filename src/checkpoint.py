@@ -1,5 +1,6 @@
 """Restore and publish verified snapshots on the serialized scraper-state branch."""
 from .errors import StateCorruptionError, CheckpointError, ConcurrencyError
+from .validation import scheduler_state
 import argparse
 import json
 import shutil
@@ -31,6 +32,17 @@ def verify(db):
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
         raise StateCorruptionError("Inconsistent ledger")
 
+    checks = [
+        ("active serial exceeds daily counter", "SELECT 1 FROM active a LEFT JOIN counters c ON c.date=a.date WHERE c.last IS NULL OR a.serial_number>c.last OR typeof(a.serial_number)!='integer'"),
+        ("invalid active expiry or IST date", "SELECT 1 FROM active WHERE expires_at-first_scraped_at!=172800 OR date IS NOT date(first_scraped_at,'unixepoch','+330 minutes') OR typeof(first_scraped_at)!='integer' OR typeof(expires_at)!='integer'"),
+        ("invalid identity alias", "SELECT 1 FROM aliases WHERE kind NOT IN ('url','fp','legacy') OR length(hash)!=64 OR hash GLOB '*[^0-9a-f]*'"),
+        ("identity has no lookup key", "SELECT 1 FROM identities i WHERE strong IS NULL AND NOT EXISTS (SELECT 1 FROM aliases a WHERE a.uid=i.uid)"),
+        ("invalid strong identity hash", "SELECT 1 FROM identities WHERE strong IS NOT NULL AND (length(strong)!=64 OR strong GLOB '*[^0-9a-f]*')"),
+    ]
+    for issue,query in checks:
+        if db.execute(query+" LIMIT 1").fetchone():
+            raise StateCorruptionError.issue(issue)
+
 
 def validate_metadata(directory):
     for name in FILES:
@@ -40,8 +52,7 @@ def validate_metadata(directory):
     if json.loads((directory / "state.json").read_bytes()) != {"version": 2, "database": "ledger.sqlite3"}:
         raise StateCorruptionError("Unsupported checkpoint manifest")
     state = json.loads((directory / "scheduler.json").read_bytes())
-    if type(state.get("pending_publication")) is not bool:
-        raise StateCorruptionError("Invalid scheduler checkpoint")
+    scheduler_state(state)
 
 
 def restore():

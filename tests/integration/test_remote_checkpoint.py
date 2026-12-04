@@ -6,7 +6,7 @@ import unittest
 from contextlib import chdir
 from pathlib import Path
 
-from src import checkpoint
+from src import checkpoint, scheduler
 from src.ledger import Ledger
 from src.state import write_json
 
@@ -20,17 +20,18 @@ class RemoteCheckpoint(unittest.TestCase):
             git("init","--bare","--initial-branch=scraper-state","remote.git")
             git("clone","remote.git",".runtime-state")
             ledger=Ledger()
-            ledger.accept("live",("job",None,None,None),{"title":"sample"},100,100,True,set())
+            ledger.accept("live",("a"*64,None,None,None),{"title":"sample"},100,100,True,set())
             ledger.save()
             ledger.sql.close()
-            write_json("data/scheduler.json",{"pending_publication":True,"processed":1})
+            state=scheduler.load()
+            write_json("data/scheduler.json",dict(state,pending_publication=True,processed=1))
             shutil.copytree("data",".runtime-state/data")
             git("-C",".runtime-state","add","data")
             git("-C",".runtime-state","-c","user.name=test","-c","user.email=test@example.org","commit","-m","seed")
             git("-C",".runtime-state","push","-u","origin","scraper-state")
             git("clone","remote.git","stale")
             checkpoint.checkpoint()
-            write_json("data/scheduler.json",{"pending_publication":False,"processed":1})
+            write_json("data/scheduler.json",dict(state,pending_publication=False,processed=1))
             checkpoint.checkpoint()
             shutil.rmtree("data")
             shutil.rmtree(".runtime-state")
@@ -42,7 +43,7 @@ class RemoteCheckpoint(unittest.TestCase):
             ledger.sql.close()
             shutil.rmtree(".runtime-state")
             Path("stale").rename(".runtime-state")
-            write_json("data/scheduler.json",{"pending_publication":True,"processed":2})
+            write_json("data/scheduler.json",dict(state,pending_publication=True,processed=2))
             from src.errors import ConcurrencyError
             with self.assertRaises(ConcurrencyError):
                 checkpoint.checkpoint()

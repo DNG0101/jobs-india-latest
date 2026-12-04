@@ -151,7 +151,6 @@ class Ledger:
         self.alias("fp",fp,uid)
         if uid in seen:
             return
-        seen.add(uid)
         if new:
             day=datetime.fromtimestamp(first,IST).date().isoformat()
             serial,=self.sql.execute("INSERT INTO counters VALUES (?,1) ON CONFLICT(date) DO UPDATE SET last=last+1 RETURNING last",(day,)).fetchone()
@@ -161,6 +160,8 @@ class Ledger:
         elif update:
             self.sql.execute("UPDATE active SET fields=? WHERE uid=? AND dataset=? AND expires_at>? AND fields<>?",
                              (json.dumps(fields),uid,name,now,json.dumps(fields)))
+
+        seen.add(uid)
 
     def expire(self,now):
         self.sql.execute("DELETE FROM active WHERE expires_at<=?",(now,))

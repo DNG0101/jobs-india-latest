@@ -52,6 +52,14 @@ def fetch_configured(source, limits, decode):
     try:
         signal.setitimer(signal.ITIMER_REAL,min(limits["connection_timeout_seconds"],limits["overall_request_timeout_seconds"]))
         with build_opener(SingleRequest()).open(req,timeout=limits["read_timeout_seconds"]) as res, tempfile.TemporaryFile() as spool:
+            mime=res.headers.get_content_type().lower()
+            if mime!="application/json" and not (mime.startswith("application/") and mime.endswith("+json")):
+                raise SourceResponseError.issue("Content-Type must be application/json or application/*+json")
+            length=res.headers.get("Content-Length")
+            if length is not None and (not length.isascii() or not length.isdigit()):
+                raise SourceResponseError.issue("Content-Length must be a nonnegative decimal integer")
+            if length and int(length)>limit:
+                raise ResponseSizeLimitError.issue("Declared Content-Length exceeds the configured byte limit")
             if res.headers.get("Content-Encoding","identity").lower()!="identity":
                 raise SourceResponseError("Encoded response declined")
             size=0

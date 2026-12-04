@@ -4,6 +4,7 @@ from .watchdog import progress as signal_progress
 import json
 import subprocess
 from datetime import datetime
+from .validation import public_fields, RecordFaults
 from .identity import canonical_url
 
 
@@ -29,25 +30,47 @@ def replace_mode(blob):
     return value == "true"
 
 
-def matching_jobs(payload):
-    for result in payload["result"]["results"]:
+def matching_jobs(payload, faults=None):
+    faults=faults or RecordFaults("saved")
+    ordinal=0
+    results=payload["result"]["results"]
+    if not isinstance(results,list):
+        raise ExtractionError()
+    for result in results:
+        if not isinstance(result["hits"],list):
+            raise ExtractionError()
         for hit in result["hits"]:
-            if hit["is_blurred"] is not True:
+            ordinal+=1
+            try:
+                if type(hit["is_blurred"]) is not bool:
+                    raise ValueError()
+                if not hit["is_blurred"]:
+                    continue
+                fields=hit["_formatted"]
+                job={key:fields[key] for key in
+                     ("title","company_name","skills","seniority","job_type","locations","url")}
+                if not all(isinstance(job[k],str) and job[k].strip() for k in ("title","company_name")):
+                    raise ValueError()
+                stamp=hit["discovered_on"]
+                datetime.strptime(stamp,"%Y-%m-%d %H:%M:%S")
+                job["discovered_on"]=stamp
+                job["_source_id"]=hit.get("id",fields.get("id"))
+                if job["_source_id"] is not None and type(job["_source_id"]) not in (str,int):
+                    raise ValueError()
+                url=canonical_url(job["url"])
+                if not url:
+                    raise ValueError()
+                public_fields(job)
+            except (TypeError,KeyError,ValueError):
+                faults.reject(ordinal,"invalid saved job fields, discovery date, ID or URL")
                 continue
-            fields = hit["_formatted"]
-            job = {key: fields[key] for key in
-                   ("title", "company_name", "skills", "seniority", "job_type", "locations", "url")}
-            job["_source_id"]=hit.get("id",fields.get("id"))
-            stamp = hit["discovered_on"]
-            datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
-            job["discovered_on"] = stamp
-            url = canonical_url(job["url"])
-            if url and "remotive.com" not in url.lower():
+            if "remotive.com" not in url.lower():
                 job["url"]=url
                 yield job
 
 
-def read_saved_batch():
+def read_saved_batch(faults=None):
+    faults=faults or RecordFaults("saved")
     paths = [SOURCE, SNAPSHOT, CONFIG, "config.json"]
     previous_scope = None
     commits = git("rev-list", "--timestamp", "--first-parent", "--reverse", "HEAD", "--", *paths)
@@ -81,13 +104,14 @@ def read_saved_batch():
             active_snapshot = tree.get(SNAPSHOT)
         if active_snapshot and (snapshot_changed or (replace and not previously_replacing)):
             batch = json.loads(git("cat-file", "blob", active_snapshot))
-            if replace:
-                jobs.clear()
+            before=faults.count
             # Replay snapshots chronologically, processing the bottom hit first in each.
             newest = {}
-            for job in reversed(list(matching_jobs(batch))):
+            for job in reversed(list(matching_jobs(batch,faults))):
                 key=("id",str(job["_source_id"])) if job["_source_id"] is not None else ("url",job["url"])
                 newest.setdefault(key,job)
+            if replace and before==faults.count:
+                jobs.clear()
             for key,job in newest.items():
                 jobs[key]=job
                 first_seen.setdefault(job["url"],int(timestamp))

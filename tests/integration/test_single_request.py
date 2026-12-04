@@ -27,6 +27,7 @@ class Origin(BaseHTTPRequestHandler):
             self.send_header("Location", "/200")
         if status == 429:
             self.send_header("Retry-After","0")
+        self.send_header("Content-Type","text/html" if status==201 else "application/json")
         self.end_headers()
         self.wfile.write(b'{"jobs":[{"url":"/application"}],"next":"/page2","total":500}')
 
@@ -87,3 +88,7 @@ class SingleSourceRequest(unittest.TestCase):
                     with self.assertRaises({403:SourceAuthenticationError,429:SourceRateLimitError}.get(code,SourceResponseError)):
                         self.fetch(code)
                     self.assertEqual([(r[0],r[1]) for r in self.server.received],[(method,f"/{code}")])
+
+    def test_html_response_is_rejected_before_decode(self):
+        with self.assertRaisesRegex(SourceResponseError,"Content-Type"):
+            self.fetch(201)

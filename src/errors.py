@@ -8,7 +8,14 @@ class PlatformError(ValueError):
     severity = "error"
 
     def __str__(self):
-        return f"{self.code}: {self.diagnostic}. {self.strategy}"
+        return f"{self.code}: {getattr(self, 'safe_detail', self.diagnostic)}. {self.strategy}"
+
+    @classmethod
+    def issue(cls, detail):
+        """Only pass internal diagnostics, known schema paths or numeric positions."""
+        error=cls()
+        error.safe_detail=detail
+        return error
 
 
 class ConfigurationError(PlatformError):

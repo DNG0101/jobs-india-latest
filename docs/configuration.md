@@ -35,3 +35,9 @@ For a space after a particular field name and colon, set `copy.field_key_value_s
 ### Watchdog settings
 
 In config.json, recovery.maximum_stall_seconds defaults to 60, recovery.maximum_processing_seconds to 600 and recovery.publication_reserve_seconds to 180. A stall threshold must be at least 5 seconds and no greater than the processing limit. Processing is capped at 900 seconds. The publication reserve accepts 180–480 seconds, with processing plus reserve capped at 1,080 seconds. The 20-minute job measures elapsed setup time from its first step and shortens the worker budget if necessary. The reserve covers offline recovery, checkpoint verification, validation and deployment. GitHub service latency can exceed the reserve. The optimization.memory_safety_limit_mb setting accepts 256–2,048 MiB and defaults to 1,024.
+
+### Validation and isolated records
+
+Configuration diagnostics identify schema paths and expected types without echoing source values. An enabled source must return JSON with an application/json or application/*+json media type. The collector validates declared and received size separately. The workflow validates scheduler metadata, identity aliases, ledger dates, expiry and serial counters before reserving a source request.
+
+Invalid-record counts are recorded per dataset in scraper-state/data/scheduler.json. Logs include source or batch position for the first 20 rejected records per dataset and execution. Required-field diagnostics reference the configured field index. An incomplete batch cannot clear earlier records in replacement mode. Only record validation failures can be skipped inside an ingestion savepoint. Ledger corruption and checkpoint conflicts abort the affected operation.

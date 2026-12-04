@@ -1,5 +1,6 @@
-from .errors import ExtractionError, RecordValidationError
+from .errors import PlatformError, ExtractionError, RecordValidationError
 from urllib.parse import urlsplit
+from .validation import public_fields, RecordFaults
 from .identity import evidence
 import hashlib
 import json
@@ -55,14 +56,16 @@ def project(rows, config, *, reverse=True):
     return projected
 
 
-def project_response(file, c, batch):
+def project_response(file, c, batch, faults=None):
     """Stage validated public records; ingestion starts only after full validation."""
     e,d=c["extraction"],c["deduplication"]
     filters=search_settings(c["source"]["search_url"]) if c["source"]["adapter"]=="remotive" else None
-    invalid=0
+    faults = faults or RecordFaults("live")
+    ordinal=0
 
     def visit(member, raw):
-        nonlocal invalid
+        nonlocal ordinal
+        ordinal+=1
         try:
             row=raw
             if filters is not None:
@@ -82,20 +85,25 @@ def project_response(file, c, batch):
                     return None
 
             fields={name:get(path) for name,path in e["fields"].items()}
-            if any(fields[k] in (None,"",[]) for k in e["required_fields"]):
-                raise RecordValidationError("Missing required field")
+            for index,key in enumerate(e["required_fields"]):
+                value=fields[key]
+                if value in (None,"",[],{}) or isinstance(value,str) and not value.strip():
+                    raise RecordValidationError.issue(f"missing field mapped by extraction.required_fields[{index}]")
             namespace=[c["source"]["source_id"],urlsplit(c["source"]["api_url"]).hostname]
             identifiers=[(key,get(e["identity_fields"][key])) for key in d["identifier_priority"] if key!="fingerprint"]
             ident=evidence(namespace,identifiers,fields,d["fingerprint_fields"])
             projected={k:e["missing_value"] if v is None or v=="" else v for k,v in fields.items()}
-        except (ValueError,TypeError,KeyError,IndexError,AttributeError):
+            public_fields(projected)
+        except (ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
+            if isinstance(exc,PlatformError) and not isinstance(exc,(RecordValidationError,ExtractionError)):
+                raise
             if not e["skip_invalid_records"]:
                 raise
-            invalid+=1
+            faults.reject(ordinal,getattr(exc,"safe_detail","record shape or identity invalid"))
             return
         batch.append((ident,projected))
 
     visit_records(file,e,c["safety"]["maximum_json_depth"],visit)
-    if invalid and not len(batch):
+    if faults.count and not len(batch):
         raise ExtractionError("All candidate records invalid")
-    return invalid
+    return faults.count

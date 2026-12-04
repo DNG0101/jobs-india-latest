@@ -13,7 +13,7 @@ def unique(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ConfigurationValidationError(f"Duplicate configuration key: {key}")
+            raise ConfigurationValidationError.issue("Duplicate JSON member in config.json")
         result[key] = value
     return result
 
@@ -21,11 +21,11 @@ def unique(pairs):
 def validate(c):
     schema = json.loads(Path(__file__).with_name("config_schema.json").read_text())
     def check(value, rule, path):
-        def fail():
-            raise ConfigurationValidationError("Invalid configuration: " + path)
+        def fail(expected):
+            raise ConfigurationValidationError.issue(f"{path}: {expected}")
         if "const" in rule:
             if type(value) is not type(rule["const"]) or value != rule["const"]:
-                fail()
+                fail(f"expected {rule['const']!r}")
             return
         if isinstance(rule.get("type"), str):
             kind = rule["type"]
@@ -36,70 +36,97 @@ def validate(c):
                      "mapping": isinstance(value,dict) and all(isinstance(x,str) for x in value.values()),
                      "secret": value is None or isinstance(value,str) and bool(re.fullmatch(r"SOURCE_[A-Z0-9_]+",value))}
             if not valid[kind]:
-                fail()
+                fail(f"expected {kind}")
             return
-        if not isinstance(value,dict) or set(value) != set(rule):
-            fail()
+        if not isinstance(value,dict):
+            fail("expected object")
+        missing=set(rule)-set(value)
+        if missing:
+            fail("missing required setting "+sorted(missing)[0])
+        if set(value)-set(rule):
+            fail("contains an unknown setting")
         for key, child in rule.items():
             check(value[key], child, path+"."+key)
     if isinstance(c,dict) and isinstance(c.get("copy"),dict):
         c["copy"].setdefault("field_key_value_separators", {})
     check(c,schema,"config")
     if any(not re.fullmatch(r":[ ]{0,8}", sep) for sep in c["copy"]["field_key_value_separators"].values()):
-        raise ConfigurationValidationError("Per-field separators must be a colon with optional spaces")
+        raise ConfigurationValidationError.issue("Per-field separators must be a colon with optional spaces")
     s,e,d=c["source"],c["extraction"],c["deduplication"]
     if e["record_structure"] not in ("auto","array","object","map"):
-        raise ConfigurationValidationError("Invalid record_structure")
+        raise ConfigurationValidationError.issue("Invalid record_structure")
     for path in [e["records_path"], *e["fields"].values(), *e["identity_fields"].values()]:
-        parts(path)
-    u=urlsplit(s["api_url"])
+        if path and not path.startswith("/") and any(not segment for segment in path.split(".")):
+            raise ConfigurationValidationError.issue("extraction: empty segment in dotted path")
+        try:
+            parts(path)
+        except ValueError:
+            raise ConfigurationValidationError.issue("extraction: invalid JSON Pointer escape") from None
+    url=s["api_url"]
+    try:
+        u=urlsplit(url)
+        port=u.port
+    except ValueError:
+        raise ConfigurationValidationError.issue("source.api_url: invalid hostname or port") from None
+    if url and (not url.isascii() or re.search(r"[\x00-\x20\x7f\\]",url) or port==0 or "@" in u.netloc):
+        raise ConfigurationValidationError.issue("source.api_url: invalid characters, credentials or port")
     if (s["api_url"] or c["scraping"]["enabled"]) and (u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment):
-        raise ConfigurationValidationError("A configured source needs a credential-free HTTPS URL")
+        raise ConfigurationValidationError.issue("A configured source needs a credential-free HTTPS URL")
     if s["method"] not in ("GET","POST") or (s["method"]=="GET" and s["request_body"] is not None):
-        raise ConfigurationValidationError("Invalid source method/body combination")
+        raise ConfigurationValidationError.issue("Invalid source method/body combination")
     if any(k.lower() not in {"accept","content-type","accept-language"} or "\r" in v or "\n" in v for k,v in s["headers"].items()):
-        raise ConfigurationValidationError("Use only public content negotiation headers")
+        raise ConfigurationValidationError.issue("Use only public content negotiation headers")
+    if len({k.lower() for k in s["headers"]})!=len(s["headers"]) or any(not re.fullmatch(r"[ -~]+",v) for v in s["headers"].values()):
+        raise ConfigurationValidationError.issue("source.headers: use distinct names and printable ASCII values")
+    if not all(k.strip() for k in e["fields"]):
+        raise ConfigurationValidationError.issue("extraction.fields: empty output column name")
+    try:
+        json.dumps(s["request_body"],allow_nan=False)
+    except (ValueError,RecursionError):
+        raise ConfigurationValidationError.issue("source.request_body: expected finite JSON values") from None
     if s["adapter"] not in {"generic","remotive"} or not s["source_id"]:
-        raise ConfigurationValidationError("Invalid adapter or source ID")
+        raise ConfigurationValidationError.issue("Invalid adapter or source ID")
     if s["adapter"]=="remotive" and s["api_url"]:
         search_settings(s["search_url"])
     if c["scraping"]["interval_minutes"] % 30:
-        raise ConfigurationValidationError("interval_minutes must be a positive multiple of 30")
+        raise ConfigurationValidationError.issue("interval_minutes must be a positive multiple of 30")
     ZoneInfo(c["application"]["timezone"])
     if not all(c["application"].values()) or not e["fields"] or not set(e["required_fields"]+d["fingerprint_fields"])<=e["fields"].keys():
-        raise ConfigurationValidationError("Invalid display or field mapping")
+        raise ConfigurationValidationError.issue("Invalid display or field mapping")
     priority=d["identifier_priority"]
     if not priority or priority[-1]!="fingerprint" or len(set(priority))!=len(priority) or not set(priority[:-1])<=e["identity_fields"].keys() or not d["fingerprint_fields"]:
-        raise ConfigurationValidationError("Invalid identity fallback order")
+        raise ConfigurationValidationError.issue("Invalid identity fallback order")
     if set(priority[:-1])!=set(e["identity_fields"]) or ("application_url" in priority and priority[-2]!="application_url"):
-        raise ConfigurationValidationError("Use all mapped IDs before application_url and fingerprint")
+        raise ConfigurationValidationError.issue("Use all mapped IDs before application_url and fingerprint")
     if len({e["fields"][k] for k in d["fingerprint_fields"]}) < 2 or len({e["fields"][k] for k in d["fingerprint_fields"]})!=len(d["fingerprint_fields"]):
-        raise ConfigurationValidationError("Fingerprinting requires at least two stable public fields")
+        raise ConfigurationValidationError.issue("Fingerprinting requires at least two stable public fields")
     limits=c["safety"]
     if not (limits["maximum_response_size_mb"]<=64 and limits["maximum_decompressed_size_mb"]<=64 and limits["maximum_json_depth"]<=128 and max(limits["read_timeout_seconds"],limits["connection_timeout_seconds"])<=limits["overall_request_timeout_seconds"]<=180):
-        raise ConfigurationValidationError("Request limits exceed the runner budget")
+        raise ConfigurationValidationError.issue("Request limits exceed the runner budget")
     if c["pagination"]["date_order"] not in {"ascending","descending"} or c["display"]["row_order"] not in {"serial_ascending","serial_descending"}:
-        raise ConfigurationValidationError("Invalid ordering")
+        raise ConfigurationValidationError.issue("Invalid ordering")
     if c["recovery"]["publication_max_retries"]>5 or c["recovery"]["retry_backoff_seconds"]>30:
-        raise ConfigurationValidationError("Publication recovery exceeds its budget")
+        raise ConfigurationValidationError.issue("Publication recovery exceeds its budget")
     recovery=c["recovery"]
     if not (5 <= recovery["maximum_stall_seconds"] <= recovery["maximum_processing_seconds"] <= 900
             and 180 <= recovery["publication_reserve_seconds"] <= 480
             and recovery["maximum_processing_seconds"] + recovery["publication_reserve_seconds"] <= 1080
             and 256 <= c["optimization"]["memory_safety_limit_mb"] <= 2048):
-        raise ConfigurationValidationError("Watchdog settings exceed the 20-minute hosted job budget")
+        raise ConfigurationValidationError.issue("Watchdog settings exceed the 20-minute hosted job budget")
     opt=c["optimization"]
     if not opt["minimum_batch_size"]<=opt["default_batch_size"]<=opt["maximum_batch_size"]<=10000:
-        raise ConfigurationValidationError("Invalid batch size bounds")
+        raise ConfigurationValidationError.issue("Invalid batch size bounds")
     if c["recovery"]["checkpoint_batch_size"]<25 or c["recovery"]["checkpoint_interval_seconds"]<10:
-        raise ConfigurationValidationError("Checkpoint frequency exceeds repository budget")
+        raise ConfigurationValidationError.issue("Checkpoint frequency exceeds repository budget")
     return c
 
 
 def load_config(path="config.json"):
     try:
         data=json.loads(Path(path).read_text(), object_pairs_hook=unique)
-    except (OSError, UnicodeError, json.JSONDecodeError):
+    except json.JSONDecodeError as exc:
+        raise ConfigurationError.issue(f"Invalid JSON at line {exc.lineno}, column {exc.colno}") from None
+    except (OSError, UnicodeError):
         raise ConfigurationError() from None
     try:
         return validate(data)

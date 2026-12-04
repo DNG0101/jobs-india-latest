@@ -1,5 +1,7 @@
 """Checkpoint validated records without clearing a previous batch mid-update."""
 import time
+from .errors import RecordValidationError
+from .validation import RecordFaults
 from .watchdog import progress as signal_progress, StopRequested
 from itertools import islice
 from contextlib import contextmanager
@@ -21,7 +23,21 @@ def atomic_record(ledger):
         db.execute("RELEASE ingestion")
 
 
-def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, progress=None):
+class RecordSeen:
+    """Expose a record's identity to the batch only after its savepoint succeeds."""
+    def __init__(self, committed):
+        self.committed=committed
+        self.pending=set()
+
+    def __contains__(self,uid):
+        return uid in self.committed or uid in self.pending
+
+    def add(self,uid):
+        self.pending.add(uid)
+
+
+def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, progress=None, faults=None):
+    faults=faults or RecordFaults(name)
     tuning=cfg["optimization"]
     recovery=cfg["recovery"]
     size=tuning["default_batch_size"]
@@ -43,8 +59,16 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
             except StopRequested:
                 persist()
                 raise
-            with atomic_record(ledger):
-                ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],seen)
+            record_seen=RecordSeen(seen)
+            try:
+                with atomic_record(ledger):
+                    ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],record_seen)
+            except RecordValidationError:
+                if not cfg["extraction"]["skip_invalid_records"]:
+                    raise
+                faults.reject(offset+1,"record transaction rolled back")
+            else:
+                seen.update(record_seen.pending)
             offset+=1
             since_save+=1
             if progress is not None:
@@ -63,4 +87,4 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
             since_save=0
             last=time.monotonic()
     with atomic_record(ledger):
-        ledger.finish_batch(name,scope,seen,replace,complete and ledger.conflicts==initial_conflicts)
+        ledger.finish_batch(name,scope,seen,replace,complete and not faults.count and ledger.conflicts==initial_conflicts)

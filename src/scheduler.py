@@ -7,6 +7,7 @@ import os
 import time
 from pathlib import Path
 from .api_client import allow_request
+from .validation import scheduler_state
 from .config import load_config
 from .state import STATE, write_json
 
@@ -15,7 +16,7 @@ MODES = ("normal","immediate","cleanup","publication","recovery","validate","tes
 
 
 def load():
-    return json.loads(PATH.read_text()) if PATH.exists() else {
+    return scheduler_state(json.loads(PATH.read_text())) if PATH.exists() else {
         "last_attempt": None, "last_success": None, "last_processed": None, "next_eligible": None,
         "consecutive_failures": 0, "circuit": "closed", "open_until": 0, "pending_publication": False,
         "published_digest": None, "pending_digest": None, "last_run": None, "publication_failures": 0,
