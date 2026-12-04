@@ -11,3 +11,5 @@ Opening or reloading the site selects today in Asia/Kolkata. Today remains a but
 The table follows the public column order. HTTP and HTTPS application links display their full URLs. Invalid URLs and URLs containing credentials stay plain text. On narrow screens, the table scrolls independently of the dashboard controls.
 
 The saved view explains how many unexpired records fall outside the discovery window when the selected date is empty. The last successful API scrape refers to the live dataset. When scraping is enabled, normal and immediate runs check for committed saved-input changes even between API requests. Publication, cleanup and recovery only rebuild from durable records.
+
+The root page opens the live API dataset. When today has zero visible records, a separate table shows the latest earlier scrape date with eligible records for the selected dataset. Select that date to copy its records.

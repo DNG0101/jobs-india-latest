@@ -60,7 +60,10 @@ with tempfile.TemporaryDirectory() as temp:
       check(get('empty').textContent==='No jobs available for today yet.' && get('total').textContent==='0','empty today');
       check(!get('visibilityNote').hidden && get('visibilityNote').textContent.startsWith('1 unexpired saved'), 'discovery window explanation');
       check(days()[0]==='2026-12-03','today first');
-      get('days').lastChild.click();
+      check(!get('recent').hidden && get('recentRows').children.length===1 && get('recentRows').textContent.includes('Saved'),'previous scrape visible from root');
+      check(get('copy').disabled && get('recentRows').querySelector('a').textContent==='https://example.org/s','preview link and isolated selection');
+      get('openRecent').click();
+      check(get('recent').hidden,'hide preview on date selection');
       check(get('total').textContent==='1' && get('rows').textContent.includes('Saved'),'yesterday');
       if(!sessionStorage.reloaded){sessionStorage.reloaded='yes';location.reload();}
       else{

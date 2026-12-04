@@ -139,14 +139,26 @@ function render(reset=false){
   if(display.show_scraped_time)cell(header,'th','Scraped · IST');
   if(display.show_expiry_time)cell(header,'th','Expires · IST');
   el('head').replaceChildren(header);
-  el('rows').replaceChildren(...shown.map(r=>{
+  function recordRow(r){
     const tr=document.createElement('tr');
     if(display.show_serial_number)cell(tr,'td',(r.legacy_slot?meta.name+' · ':'')+r.serial_number);
     for(const col of meta.columns)cell(tr,'td',r.fields[col],true);
     if(display.show_scraped_time)cell(tr,'td',timeFmt.format(Date.parse(r.first_scraped_at)));
     if(display.show_expiry_time)cell(tr,'td',timeFmt.format(Date.parse(r.expires_at)));
     return tr;
-  }));
+  }
+  el('rows').replaceChildren(...shown.map(recordRow));
+  const priorDay=day===today && !list.length ? days.filter(d=>d<today).sort().at(-1) : null;
+  el('recent').hidden=!priorDay;
+  el('recentRows').replaceChildren();
+  if(priorDay){
+    const previous=[...byDay.get(priorDay)].sort((a,b)=>display.row_order==='serial_descending'
+      ? b.serial_number-a.serial_number : a.serial_number-b.serial_number);
+    el('recentTitle').textContent=fullFmt.format(Date.parse(priorDay+'T12:00:00Z'))+' · '+previous.length+' '+noun;
+    el('recentHead').replaceChildren(header.cloneNode(true));
+    el('recentRows').replaceChildren(...previous.map(recordRow));
+    el('openRecent').onclick=()=>{day=priorDay;render(true);};
+  }
   el('empty').textContent=day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
   const note=el('visibilityNote');
   note.textContent=outsideWindow ? outsideWindow+' unexpired saved '+noun+' outside the '+cfg.discovery_days+'-day discovery window. This dataset reads website/search-response.json.' : '';
