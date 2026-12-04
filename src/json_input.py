@@ -1,4 +1,5 @@
 """Visit selected values in receive order, with the response backed by a file."""
+from .errors import JSONParsingError
 from .watchdog import progress as signal_progress
 import json
 import re
@@ -16,13 +17,13 @@ def parts(path):
     """Dotted paths support wildcards; JSON Pointer selects literal keys."""
     if path.startswith("/"):
         if re.search(r"~(?![01])",path):
-            raise ValueError("Invalid JSON Pointer escape")
+            raise JSONParsingError("Invalid JSON Pointer escape")
         return tuple(p.replace("~1","/").replace("~0","~") for p in path[1:].split("/"))
     return tuple(path.split(".")) if path else ()
 
 
 def reject_constant(value):
-    raise ValueError(f"Invalid JSON number: {value}")
+    raise JSONParsingError(f"Invalid JSON number: {value}")
 
 
 class Reader:
@@ -42,7 +43,7 @@ class Reader:
 
     def take(self, token):
         if self.peek() != token:
-            raise ValueError(f"Expected {token!r} at byte {self.pos}")
+            raise JSONParsingError(f"Expected {token!r} at byte {self.pos}")
         self.pos += 1
 
     def string(self):
@@ -53,7 +54,7 @@ class Reader:
             if match.group() == b'"':
                 return json.loads(self.data[start:self.pos].decode("utf-8"))
             self.pos += 1
-        raise ValueError("Unterminated JSON string")
+        raise JSONParsingError("Unterminated JSON string")
 
     def walk(self, remaining, depth=0, emit=False, key=None):
         signal_progress()
@@ -61,7 +62,7 @@ class Reader:
         start = self.pos
         is_container = token in (b"[",b"{")
         if is_container and depth >= self.limit:
-            raise ValueError("JSON depth limit")
+            raise JSONParsingError("JSON depth limit")
         children = False
         if remaining == ():
             self.found = True
@@ -69,12 +70,12 @@ class Reader:
             if mode == "auto":
                 mode = "array" if token == b"[" else "object"
             if token != (b"[" if mode=="array" else b"{"):
-                raise ValueError("Selected value does not match extraction.record_structure")
+                raise JSONParsingError("Selected value does not match extraction.record_structure")
             children = mode in ("array","map")
             emit = mode == "object"
             remaining = SKIP
         if remaining is not SKIP and not is_container:
-            raise ValueError("records_path traverses a scalar")
+            raise JSONParsingError("records_path traverses a scalar")
         if is_container:
             array = token == b"["
             end = b"]" if array else b"}"
@@ -99,13 +100,13 @@ class Reader:
                     self.take(b",")
             self.take(end)
             if not matched:
-                raise ValueError("Missing records_path member")
+                raise JSONParsingError("Missing records_path member")
         elif token == b'"':
             self.string()
         else:
             match = ATOM.match(self.data,self.pos)
             if not match:
-                raise ValueError(f"Expected JSON value at byte {self.pos}")
+                raise JSONParsingError(f"Expected JSON value at byte {self.pos}")
             json.loads(match.group(),parse_constant=reject_constant)
             self.pos = match.end()
         if emit:
@@ -114,11 +115,11 @@ class Reader:
     def run(self):
         self.walk(self.path)
         if self.peek() or not self.found:
-            raise ValueError("Trailing JSON content or unmatched records_path")
+            raise JSONParsingError("Trailing JSON content or unmatched records_path")
 
 
 def visit_records(file, extraction, max_depth, visit):
     if not file.seek(0,2):
-        raise ValueError("Empty JSON response")
+        raise JSONParsingError("Empty JSON response")
     with mmap(file.fileno(),0,access=ACCESS_READ) as data:
         Reader(data,extraction["records_path"],extraction["record_structure"],max_depth,visit).run()

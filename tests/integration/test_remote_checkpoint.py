@@ -43,5 +43,6 @@ class RemoteCheckpoint(unittest.TestCase):
             shutil.rmtree(".runtime-state")
             Path("stale").rename(".runtime-state")
             write_json("data/scheduler.json",{"pending_publication":True,"processed":2})
-            with self.assertRaises(subprocess.CalledProcessError):
+            from src.errors import ConcurrencyError
+            with self.assertRaises(ConcurrencyError):
                 checkpoint.checkpoint()

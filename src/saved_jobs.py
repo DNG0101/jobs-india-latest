@@ -1,4 +1,5 @@
 """Rebuild the deployed list from direct-job snapshots on main's first-parent history."""
+from .errors import ExtractionError
 from .watchdog import progress as signal_progress
 import json
 import subprocess
@@ -24,7 +25,7 @@ def replace_mode(blob):
         input=git("cat-file", "blob", blob), text=True))
     value = str(settings.get("previous_clear", True)).lower()
     if value not in {"true", "false"}:
-        raise ValueError("previous_clear must be true or false")
+        raise ExtractionError("previous_clear must be true or false")
     return value == "true"
 
 
