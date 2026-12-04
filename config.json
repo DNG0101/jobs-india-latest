@@ -7,7 +7,7 @@
     "timezone": "Asia/Kolkata"
   },
   "scraping": {
-    "enabled": false,
+    "enabled": true,
     "interval_minutes": 180,
     "run_on_initial_setup": true,
     "maximum_source_requests_per_run": 1
