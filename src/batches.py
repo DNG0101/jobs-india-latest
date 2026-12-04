@@ -1,5 +1,6 @@
 """Checkpoint validated records without clearing a previous batch mid-update."""
 import time
+from .watchdog import progress as signal_progress, StopRequested
 from itertools import islice
 from contextlib import contextmanager
 
@@ -37,6 +38,11 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
         now=int(time.time())
         limit=min(size,recovery["checkpoint_batch_size"]-since_save)
         for keys,fields in islice(iterator,limit):
+            try:
+                signal_progress()
+            except StopRequested:
+                persist()
+                raise
             with atomic_record(ledger):
                 ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],seen)
             offset+=1

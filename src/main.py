@@ -1,4 +1,5 @@
 """Process a reserved source attempt or rebuild from durable records."""
+from .watchdog import progress as signal_progress
 import argparse
 import json
 import os
@@ -41,6 +42,7 @@ def process(ledger,live,check_saved):
     output={}
     failed=False
     for name in ("saved","live"):
+        signal_progress()
         saved=name=="saved"
         scope=src["search_url"] if saved or src["adapter"]=="remotive" else ""
         legacy=digest([scope,None if saved else src["api_url"],["url"],SAVED_FIELDS if saved else e["fields"],None if saved else e["records_path"]])
@@ -63,7 +65,11 @@ def process(ledger,live,check_saved):
             s.update(partial=True,pending_publication=True,last_processed=int(time.time()))
             write_json(scheduler.PATH,s)
             if os.environ.get("GITHUB_ACTIONS")=="true":
-                checkpoint()
+                try:
+                    checkpoint()
+                except Exception as exc:
+                    print(f"::warning::Remote checkpoint failed ({type(exc).__name__}); stopping ingestion.", flush=True)
+                    raise
         if saved and import_saved and src["adapter"] == "remotive":
             try:
                 rows,_=read_saved_batch()
@@ -103,6 +109,7 @@ def process(ledger,live,check_saved):
     if ledger.conflicts:
         print(f"::warning::Skipped {ledger.conflicts} ambiguous identities.")
     for name in ("saved","live"):
+        signal_progress()
         saved=name=="saved"
         records=list(ledger.rows(name))
         output[name]={"name":"Saved direct jobs" if saved else c["application"]["name"],"attribution":"Remotive" if saved else src["attribution"],"records":records,

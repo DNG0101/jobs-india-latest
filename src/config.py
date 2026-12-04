@@ -81,6 +81,12 @@ def validate(c):
         raise ValueError("Invalid ordering")
     if c["recovery"]["publication_max_retries"]>5 or c["recovery"]["retry_backoff_seconds"]>30:
         raise ValueError("Publication recovery exceeds its budget")
+    recovery=c["recovery"]
+    if not (5 <= recovery["maximum_stall_seconds"] <= recovery["maximum_processing_seconds"] <= 900
+            and 180 <= recovery["publication_reserve_seconds"] <= 480
+            and recovery["maximum_processing_seconds"] + recovery["publication_reserve_seconds"] <= 1080
+            and 256 <= c["optimization"]["memory_safety_limit_mb"] <= 2048):
+        raise ValueError("Watchdog settings exceed the 20-minute hosted job budget")
     opt=c["optimization"]
     if not opt["minimum_batch_size"]<=opt["default_batch_size"]<=opt["maximum_batch_size"]<=10000:
         raise ValueError("Invalid batch size bounds")

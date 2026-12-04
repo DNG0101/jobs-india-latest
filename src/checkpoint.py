@@ -14,7 +14,7 @@ FILES = ("ledger.sqlite3", "state.json", "scheduler.json")
 
 
 def git(*args):
-    return subprocess.check_output(["git", "-C", str(CHECKOUT), *args], text=True).strip()
+    return subprocess.check_output(["git", "-C", str(CHECKOUT), *args], text=True, timeout=30).strip()
 
 
 def verify(db):

@@ -374,7 +374,7 @@
       "type": "positive"
     },
     "memory_safety_limit_mb": {
-      "const": 1024
+      "type": "positive"
     },
     "avoid_redundant_writes": {
       "const": true
@@ -439,13 +439,13 @@
       "const": true
     },
     "maximum_stall_seconds": {
-      "const": 60
+      "type": "positive"
     },
     "maximum_processing_seconds": {
-      "const": 600
+      "type": "positive"
     },
     "publication_reserve_seconds": {
-      "const": 180
+      "type": "positive"
     }
   },
   "circuit_breaker": {

@@ -1,3 +1,4 @@
+from .watchdog import progress as signal_progress
 import os
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -59,6 +60,7 @@ def fetch_configured(source, limits, decode):
                 if not block:break
                 size+=len(block)
                 if size>limit:raise ValueError("Response size limit")
+                signal_progress()
                 spool.write(block)
             if res.headers.get("Content-Length") and int(res.headers["Content-Length"])!=size:
                 raise ValueError("Incomplete response")

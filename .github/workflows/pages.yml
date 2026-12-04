@@ -19,11 +19,13 @@ jobs:
   publish:
     if: github.event.repository.visibility == 'public' || github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      - name: Start workflow clock
+        run: python3 -c 'import time; print(f"SCRAPER_JOB_DEADLINE={time.monotonic()+1200}")' >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
         with:
           ref: main
@@ -62,9 +64,9 @@ jobs:
           args=()
           if [[ "$FETCH" == true ]]; then args+=(--live); fi
           if [[ "$MODE" == normal || "$MODE" == immediate ]]; then args+=(--check-saved); fi
-          if ! timeout --kill-after=5s 600s python3.12 -m src.main "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log"; then
+          if ! python3.12 -m src.watchdog "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log"; then
             echo "::warning::Processing interrupted. Rebuilding this publication from the committed ledger."
-            python3.12 -m src.main --recover-interruption
+            timeout --kill-after=5s 45s python3.12 -m src.main --recover-interruption
           fi
           if python3.12 -c 'from src.config import load_config; raise SystemExit(not load_config()["logging"]["workflow_summary"])'; then cat "$RUNNER_TEMP/process.log" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Confirm completed processing checkpoint

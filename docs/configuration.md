@@ -31,3 +31,7 @@ Edit **config.json** at the repository root. The schema under src/ validates key
 Select a scrape date and enter two inclusive positive whole-number serials within its displayed range. Gaps are skipped. Highlighting and the selection count reflect available records in that dataset and date. Clipboard text uses one line per record, beginning with the stored serial and a period, followed by public column names and values in configured order. Embedded line breaks become spaces. When clipboard permission is denied, the same text is selected for manual copying.
 
 For a space after a particular field name and colon, set `copy.field_key_value_separators` to an object such as `{"district": ": "}`. Its default is an empty object. Other columns use a colon with no added space.
+
+### Watchdog settings
+
+In config.json, recovery.maximum_stall_seconds defaults to 60, recovery.maximum_processing_seconds to 600 and recovery.publication_reserve_seconds to 180. A stall threshold must be at least 5 seconds and no greater than the processing limit. Processing is capped at 900 seconds. The publication reserve accepts 180–480 seconds, with processing plus reserve capped at 1,080 seconds. The 20-minute job measures elapsed setup time from its first step and shortens the worker budget if necessary. The reserve covers offline recovery, checkpoint verification, validation and deployment. GitHub service latency can exceed the reserve. The optimization.memory_safety_limit_mb setting accepts 256–2,048 MiB and defaults to 1,024.

@@ -1,4 +1,5 @@
 """Visit selected values in receive order, with the response backed by a file."""
+from .watchdog import progress as signal_progress
 import json
 import re
 from functools import lru_cache
@@ -55,6 +56,7 @@ class Reader:
         raise ValueError("Unterminated JSON string")
 
     def walk(self, remaining, depth=0, emit=False, key=None):
+        signal_progress()
         token = self.peek()
         start = self.pos
         is_container = token in (b"[",b"{")

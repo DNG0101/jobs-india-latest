@@ -1,4 +1,5 @@
 """Rebuild the deployed list from direct-job snapshots on main's first-parent history."""
+from .watchdog import progress as signal_progress
 import json
 import subprocess
 from datetime import datetime
@@ -55,6 +56,7 @@ def read_saved_batch():
     active_snapshot = None
     replace = True
     for revision in commits.splitlines():
+        signal_progress()
         timestamp, commit = revision.split()
         tree = {}
         for entry in git("ls-tree", "-r", commit, "--", *paths).splitlines():
