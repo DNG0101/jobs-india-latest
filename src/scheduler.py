@@ -1,4 +1,5 @@
 """Admission and acknowledgement for a single serialized heartbeat."""
+from .errors import ConfigurationValidationError
 import argparse
 import hashlib
 import json
@@ -24,7 +25,7 @@ def load():
 
 def decide(c, s, mode, now, run):
     if mode not in MODES:
-        raise ValueError("Unknown scheduler mode")
+        raise ConfigurationValidationError("Unknown scheduler mode")
     if mode in ("validate","test"):
         return False
     cfg = c["scraping"]

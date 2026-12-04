@@ -1,4 +1,5 @@
 """Transactional identity aliases, shared daily sequences and individually expiring rows."""
+from .errors import ResourceLimitError, StateCorruptionError
 import json
 import sqlite3
 import subprocess
@@ -36,7 +37,7 @@ class Ledger:
             if version==0:
                 old=json.loads(STATE.read_text()) if path==DB and STATE.exists() else {"version":1,"sources":{}}
                 if old["version"]!=1:
-                    raise ValueError("Global ledger missing; restore the checkpoint")
+                    raise StateCorruptionError("Global ledger missing; restore the checkpoint")
                 self.sql.executescript("BEGIN IMMEDIATE;"+SCHEMA)
                 self.migrate(old)
                 if path==DB and Path(".git").exists():
@@ -44,9 +45,9 @@ class Ledger:
                 self.sql.execute("PRAGMA user_version=1")
                 self.sql.commit()
             elif version!=1:
-                raise ValueError("Unsupported ledger version")
+                raise StateCorruptionError("Unsupported ledger version")
             if self.sql.execute("PRAGMA quick_check").fetchone()!=("ok",):
-                raise ValueError("Invalid SQLite checkpoint")
+                raise StateCorruptionError("Invalid SQLite checkpoint")
         except BaseException:
             self.sql.rollback()
             self.sql.close()
@@ -71,7 +72,7 @@ class Ledger:
                 self.alias("url",url,uid)
                 self.alias("fp",fp,uid)
                 if r["first_seen"]!=first or r["day"]!=day or r["serial"]!=serial or r["expires"]!=first+TTL:
-                    raise ValueError("Inconsistent pre-migration record")
+                    raise StateCorruptionError("Inconsistent pre-migration record")
                 duplicate=self.sql.execute("SELECT 1 FROM active WHERE date=? AND serial_number=?",(day,serial)).fetchone()
                 if duplicate:
                     self.sql.execute("UPDATE active SET legacy_slot=dataset WHERE date=? AND serial_number=? AND legacy_slot=''",(day,serial))
@@ -181,6 +182,6 @@ class Ledger:
     def save(self):
         pages=self.sql.execute("PRAGMA page_count").fetchone()[0]
         if pages*self.sql.execute("PRAGMA page_size").fetchone()[0]>16*1024**2:
-            raise ValueError("Ledger exceeds 16 MiB repository budget")
+            raise ResourceLimitError("Ledger exceeds 16 MiB repository budget")
         self.sql.commit()
         write_json(STATE,{"version":2,"database":"ledger.sqlite3"})

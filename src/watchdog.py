@@ -15,7 +15,10 @@ GRACE = 8
 _last_pulse = 0.0
 
 
-class StopRequested(RuntimeError):
+from .errors import GracefulShutdownError
+
+
+class StopRequested(GracefulShutdownError):
     pass
 
 
@@ -101,6 +104,6 @@ if __name__ == "__main__":
     deadline = min(now + recovery["maximum_processing_seconds"],
                    job_end - recovery["publication_reserve_seconds"] - GRACE - 5)
     with tempfile.TemporaryDirectory() as directory:
-        sys.exit(supervise([sys.executable, "-m", "src.main", *sys.argv[1:]], Path(directory),
+        sys.exit(supervise([sys.executable, "-m", "src.safe_run", "main", *sys.argv[1:]], Path(directory),
                            deadline, recovery["maximum_stall_seconds"],
                            config["optimization"]["memory_safety_limit_mb"]))

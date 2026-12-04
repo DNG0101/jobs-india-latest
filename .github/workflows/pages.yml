@@ -31,9 +31,9 @@ jobs:
           ref: main
           fetch-depth: 0
       - name: Validate central configuration
-        run: python3.12 -c 'from src.config import load_config; load_config()'
+        run: python3.12 -m src.safe_run validate
       - name: Test the pipeline
-        if: github.event_name == 'push' || inputs.mode == 'test'
+        if: (github.event_name == 'push' && inputs.mode != 'recovery') || inputs.mode == 'test'
         run: |
           python3.12 -m unittest discover -s tests -v
           python3.12 tests/frontend/browser_check.py
@@ -49,11 +49,14 @@ jobs:
         env:
           MODE: ${{ inputs.mode || 'publication' }}
         run: |
-          python3.12 -m src.checkpoint --restore
-          python3.12 -m src.scheduler plan "$MODE"
-          python3.12 -m src.checkpoint
+          python3.12 -m src.safe_run checkpoint --restore
+          python3.12 -m src.safe_run scheduler plan "$MODE"
+          python3.12 -m src.safe_run checkpoint
+      - name: Rebuild from verified state offline
+        if: steps.plan.outcome == 'success' && inputs.mode == 'recovery'
+        run: timeout --kill-after=5s 90s python3.12 -m src.safe_run recovery rebuild
       - name: Process eligible inputs or maintain checkpoint
-        if: steps.plan.outcome == 'success'
+        if: steps.plan.outcome == 'success' && inputs.mode != 'recovery'
         env:
           MODE: ${{ inputs.mode || 'publication' }}
           FETCH: ${{ steps.plan.outputs.fetch }}
@@ -64,22 +67,22 @@ jobs:
           args=()
           if [[ "$FETCH" == true ]]; then args+=(--live); fi
           if [[ "$MODE" == normal || "$MODE" == immediate ]]; then args+=(--check-saved); fi
-          if ! python3.12 -m src.watchdog "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log"; then
+          if ! python3.12 -m src.safe_run watchdog "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log"; then
             echo "::warning::Processing interrupted. Rebuilding this publication from the committed ledger."
-            timeout --kill-after=5s 45s python3.12 -m src.main --recover-interruption
+            timeout --kill-after=5s 45s python3.12 -m src.safe_run main --recover-interruption
           fi
           if python3.12 -c 'from src.config import load_config; raise SystemExit(not load_config()["logging"]["workflow_summary"])'; then cat "$RUNNER_TEMP/process.log" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Confirm completed processing checkpoint
         if: steps.plan.outcome == 'success'
-        run: python3.12 -m src.checkpoint
+        run: python3.12 -m src.safe_run checkpoint
       - name: Stage public content and check deployment eligibility
         id: stage
         if: steps.plan.outcome == 'success'
         env:
           MODE: ${{ inputs.mode || 'publication' }}
         run: |
-          python3.12 -m src.publisher
-          python3.12 -m src.scheduler stage "$MODE"
+          python3.12 -m src.safe_run publisher
+          python3.12 -m src.safe_run scheduler stage "$MODE"
       - name: Package site and check repository budgets
         if: steps.stage.outputs.deploy == 'true'
         id: budget
@@ -89,10 +92,10 @@ jobs:
           tar --format=posix -cf "$RUNNER_TEMP/artifact.tar" -C dist .
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/inventory.json"
           repo_kib=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.size')
-          /usr/bin/python3.12 -m src.budget "$repo_kib" "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/artifact.tar" "$RUNNER_TEMP/source-response.json" >> "$GITHUB_OUTPUT"
+          /usr/bin/python3.12 -m src.safe_run budget "$repo_kib" "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/artifact.tar" "$RUNNER_TEMP/source-response.json" >> "$GITHUB_OUTPUT"
       - name: Persist state before deployment
         if: steps.stage.outcome == 'success'
-        run: python3.12 -m src.checkpoint
+        run: python3.12 -m src.safe_run checkpoint
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # configure-pages@v5
         if: steps.stage.outputs.deploy == 'true'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
@@ -133,5 +136,18 @@ jobs:
           RESULT: ${{ steps.deploy.outcome }}
         run: |
           if [[ "$RESULT" == success ]]; then action=ack; else action=nack; fi
-          python3.12 -m src.scheduler "$action"
-          python3.12 -m src.checkpoint
+          python3.12 -m src.safe_run scheduler "$action"
+          python3.12 -m src.safe_run checkpoint
+
+      - name: Record independent recovery result
+        if: always() && inputs.mode == 'recovery'
+        env:
+          OUTCOME: ${{ job.status }}
+          DEPLOY: ${{ steps.stage.outputs.deploy }}
+          VERIFIED_STAGE: ${{ steps.stage.outcome }}
+        run: |
+          set -o pipefail
+          echo "Offline recovery outcome: $OUTCOME (stage: $VERIFIED_STAGE)" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$VERIFIED_STAGE" == success ]]; then
+            python3.12 -m src.safe_run recovery record | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

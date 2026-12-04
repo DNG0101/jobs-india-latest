@@ -1,3 +1,4 @@
+from .errors import PersistenceError
 import json
 from datetime import datetime
 from pathlib import Path
@@ -34,7 +35,7 @@ def write_json(path, data):
     draft = path.with_suffix(".tmp")
     blob=(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     if path == STATE and len(blob)>16*1024*1024:
-        raise ValueError("Checkpoint exceeds repository budget")
+        raise PersistenceError("Checkpoint exceeds repository budget")
     if path.exists() and path.read_bytes()==blob:
         return
     draft.write_bytes(blob)

@@ -34,6 +34,15 @@ async function loadSnapshot(signal) {
   pages.forEach((page,i)=>{
     if(page.date!==index.dates[i] || !Array.isArray(page.records) || page.records.some(r=>r.date!==page.date ||
        !Object.hasOwn(cfg.datasets,r.dataset) || !Number.isFinite(Date.parse(r.expires_at)))) throw Error('Invalid date partition');
+    const slots=new Set();
+    for(const row of page.records){
+      const key=row.dataset+'/'+row.serial_number;
+      if(!Number.isSafeInteger(row.serial_number) || row.serial_number<1 || slots.has(key) ||
+         !row.fields || typeof row.fields!=='object' || Array.isArray(row.fields) ||
+         !Number.isFinite(Date.parse(row.first_scraped_at)) || Date.parse(row.expires_at)<=Date.parse(row.first_scraped_at))
+        throw Error('Invalid public record');
+      slots.add(key);
+    }
     records.set(page.date,page.records);
   });
   return {version:index.snapshot,cfg,status,records};
@@ -61,7 +70,7 @@ async function refresh(){
       signature='';
     }
     loadError='';
-  } catch(error){ loadError=String(error); }
+  } catch{ if(!loadError)console.warn('PUBLISH_INVALID: verified dashboard refresh failed; retrying.');loadError='PUBLISH_INVALID'; }
   finally {
     clearTimeout(timeout);controller.abort();busy=false;
     refreshAt=Date.now()+(loadError?5:model.cfg.display.auto_refresh_seconds)*1000;

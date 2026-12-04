@@ -1,5 +1,8 @@
 """Process a reserved source attempt or rebuild from durable records."""
 from .watchdog import progress as signal_progress
+from .errors import (CheckpointError, ConcurrencyError, DuplicateIdentityError, ExtractionError,
+                     PersistenceError, RecordValidationError, SourceResponseError, StateCorruptionError, classify, report)
+import sqlite3
 import argparse
 import json
 import os
@@ -68,7 +71,7 @@ def process(ledger,live,check_saved):
                 try:
                     checkpoint()
                 except Exception as exc:
-                    print(f"::warning::Remote checkpoint failed ({type(exc).__name__}); stopping ingestion.", flush=True)
+                    report(classify(exc, CheckpointError))
                     raise
         if saved and import_saved and src["adapter"] == "remotive":
             try:
@@ -80,7 +83,7 @@ def process(ledger,live,check_saved):
                                   public,["title","company","location"])
                     projected.append((keys,public))
             except (OSError,ValueError,TypeError,KeyError,subprocess.CalledProcessError) as exc:
-                print(f"::warning::Saved snapshot unavailable ({type(exc).__name__}); keeping its checkpoint.")
+                report(classify(exc, ExtractionError))
             else:
                 prior_partial=s.get("partial",False)
                 batches.apply(ledger,name,key,projected,now,c,True,True,persist_partial,start_progress())
@@ -95,7 +98,11 @@ def process(ledger,live,check_saved):
                     processing=True
                     batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial,start_progress())
                     s["partial"]=bool(invalid or ledger.conflicts)
+                    if invalid:
+                        report(RecordValidationError())
                     print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
+            except (sqlite3.DatabaseError, StateCorruptionError, ConcurrencyError, CheckpointError):
+                raise
             except Exception as exc:
                 # The active record and replacement cleanup have individual savepoints.
                 # Complete preceding records may safely be published on this attempt.
@@ -103,11 +110,12 @@ def process(ledger,live,check_saved):
                     ledger.save()
                     s.update(partial=True,pending_publication=True)
                 failed=True
-                print(f"::warning::Source attempt failed ({type(exc).__name__}); keeping unexpired records.")
+                report(classify(exc, PersistenceError if processing else SourceResponseError))
             scheduler.finish(c,s,not failed,int(time.time()))
     ledger.expire(int(time.time()))
     if ledger.conflicts:
-        print(f"::warning::Skipped {ledger.conflicts} ambiguous identities.")
+        report(DuplicateIdentityError())
+        print(f"Skipped {ledger.conflicts} ambiguous identities.")
     for name in ("saved","live"):
         signal_progress()
         saved=name=="saved"

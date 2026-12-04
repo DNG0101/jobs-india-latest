@@ -9,7 +9,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError
+from src.errors import SourceRateLimitError, SourceResponseError, SourceAuthenticationError
 from urllib.parse import parse_qs, urlsplit
 
 from src.api_client import fetch_configured
@@ -84,8 +84,6 @@ class SingleSourceRequest(unittest.TestCase):
                 with self.subTest(method=method,code=code):
                     self.server.received.clear()
                     self.source["method"]=method
-                    with self.assertRaises(HTTPError) as raised:
+                    with self.assertRaises({403:SourceAuthenticationError,429:SourceRateLimitError}.get(code,SourceResponseError)):
                         self.fetch(code)
-                    self.assertEqual(raised.exception.code,code)
-                    raised.exception.close()
                     self.assertEqual([(r[0],r[1]) for r in self.server.received],[(method,f"/{code}")])

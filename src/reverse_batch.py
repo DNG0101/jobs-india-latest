@@ -1,4 +1,5 @@
 """Length trailers allow a reverse traversal without an in-memory offset table."""
+from .errors import ResourceLimitError
 import json
 import struct
 from tempfile import TemporaryFile
@@ -14,7 +15,7 @@ class ReverseBatch:
     def append(self, item):
         data = json.dumps(item,ensure_ascii=True,separators=(",",":"),allow_nan=False).encode()
         if self.file.tell()+len(data)+LENGTH.size > 128*1024**2:
-            raise ValueError("Projected records exceed the 128 MiB spool limit")
+            raise ResourceLimitError("Projected records exceed the 128 MiB spool limit")
         self.file.write(data)
         self.file.write(LENGTH.pack(len(data)))
         self.count += 1

@@ -1,0 +1,23 @@
+name: Recover jobs from checkpoint
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Jobs scraper timer", "Publish jobs to Pages"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '19 2 * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recovery.yml']
+permissions:
+  actions: read
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  recover:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
+    uses: ./.github/workflows/pages.yml
+    with:
+      mode: recovery

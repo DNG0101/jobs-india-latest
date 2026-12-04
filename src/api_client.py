@@ -1,4 +1,7 @@
+from .errors import ResponseSizeLimitError, SourceAuthenticationError, SourceResponseError
 from .watchdog import progress as signal_progress
+from .errors import classify
+from urllib.error import HTTPError, URLError
 import os
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -34,7 +37,7 @@ def fetch_configured(source, limits, decode):
     if source["authentication_secret_name"]:
         token=os.environ.get("SOURCE_TOKEN")
         if not token:
-            raise ValueError("Configured secret unavailable")
+            raise SourceAuthenticationError("Configured secret unavailable")
         headers["Authorization"]="Bearer "+token
     body=None
     if source["request_body"] is not None:
@@ -50,7 +53,7 @@ def fetch_configured(source, limits, decode):
         signal.setitimer(signal.ITIMER_REAL,min(limits["connection_timeout_seconds"],limits["overall_request_timeout_seconds"]))
         with build_opener(SingleRequest()).open(req,timeout=limits["read_timeout_seconds"]) as res, tempfile.TemporaryFile() as spool:
             if res.headers.get("Content-Encoding","identity").lower()!="identity":
-                raise ValueError("Encoded response declined")
+                raise SourceResponseError("Encoded response declined")
             size=0
             while True:
                 left=deadline-time.monotonic()
@@ -59,11 +62,11 @@ def fetch_configured(source, limits, decode):
                 block=res.read(min(65536,limit-size+1))
                 if not block:break
                 size+=len(block)
-                if size>limit:raise ValueError("Response size limit")
+                if size>limit:raise ResponseSizeLimitError("Response size limit")
                 signal_progress()
                 spool.write(block)
             if res.headers.get("Content-Length") and int(res.headers["Content-Length"])!=size:
-                raise ValueError("Incomplete response")
+                raise SourceResponseError("Incomplete response")
             spool.seek(0)
             signal.setitimer(signal.ITIMER_REAL,0)  # The source transfer is complete.
             result=decode(spool)
@@ -74,6 +77,11 @@ def fetch_configured(source, limits, decode):
                 spool.seek(0)
                 with open(os.environ["REMOTIVE_RESPONSE_PATH"],"wb") as dest:copyfileobj(spool,dest)
             return result
+    except (HTTPError, URLError, TimeoutError, ConnectionError) as exc:
+        error=classify(exc, SourceResponseError)
+        if isinstance(exc,HTTPError):
+            exc.close()
+        raise error from None
     finally:
         signal.setitimer(signal.ITIMER_REAL,0)
         signal.signal(signal.SIGALRM,old)

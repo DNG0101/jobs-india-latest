@@ -1,4 +1,5 @@
 """Identity evidence. Only the hashes leave this module."""
+from .errors import RecordValidationError
 import hashlib
 import json
 import re
@@ -58,5 +59,5 @@ def evidence(namespace, identifiers, fields, fingerprint_fields):
             values.append((name,val))
     fp=digest(["fields",sorted(values)]) if len(values)>=2 else None
     if not (strong or url or fp):
-        raise ValueError("Insufficient identity evidence")
+        raise RecordValidationError("Insufficient identity evidence")
     return [strong,url,fp,legacy]

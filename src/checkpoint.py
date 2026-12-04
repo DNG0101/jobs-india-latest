@@ -1,4 +1,5 @@
 """Restore and publish verified snapshots on the serialized scraper-state branch."""
+from .errors import StateCorruptionError, CheckpointError, ConcurrencyError
 import argparse
 import json
 import shutil
@@ -14,31 +15,38 @@ FILES = ("ledger.sqlite3", "state.json", "scheduler.json")
 
 
 def git(*args):
-    return subprocess.check_output(["git", "-C", str(CHECKOUT), *args], text=True, timeout=30).strip()
+    try:
+        return subprocess.check_output(["git","-C",str(CHECKOUT),*args],text=True,stderr=subprocess.PIPE,timeout=30).strip()
+    except subprocess.CalledProcessError as exc:
+        if args[0]=="push" and any(token in exc.stderr for token in ("non-fast-forward","fetch first","[rejected]")):
+            raise ConcurrencyError() from None
+        raise CheckpointError() from None
+    except subprocess.TimeoutExpired:
+        raise CheckpointError() from None
 
 
 def verify(db):
     if db.execute("PRAGMA user_version").fetchone() != (1,):
-        raise ValueError("Unsupported ledger version")
+        raise StateCorruptionError("Unsupported ledger version")
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
-        raise ValueError("Inconsistent ledger")
+        raise StateCorruptionError("Inconsistent ledger")
 
 
 def validate_metadata(directory):
     for name in FILES:
         p = directory / name
         if not p.is_file() or p.resolve() != directory.resolve() / name:
-            raise ValueError(f"Missing or linked state file: {name}")
+            raise StateCorruptionError(f"Missing or linked state file: {name}")
     if json.loads((directory / "state.json").read_bytes()) != {"version": 2, "database": "ledger.sqlite3"}:
-        raise ValueError("Unsupported checkpoint manifest")
+        raise StateCorruptionError("Unsupported checkpoint manifest")
     state = json.loads((directory / "scheduler.json").read_bytes())
     if type(state.get("pending_publication")) is not bool:
-        raise ValueError("Invalid scheduler checkpoint")
+        raise StateCorruptionError("Invalid scheduler checkpoint")
 
 
 def restore():
     if Path("data").exists() and any(Path("data").iterdir()):
-        raise ValueError("Restore requires a clean runtime directory")
+        raise StateCorruptionError("Restore requires a clean runtime directory")
     source = CHECKOUT / "data"
     validate_metadata(source)
     with closing(sqlite3.connect((source / FILES[0]).resolve().as_uri()+"?mode=ro", uri=True)) as db:
@@ -56,7 +64,7 @@ def checkpoint():
         snapshot = Path(tmp) / FILES[0]
         with closing(sqlite3.connect((source / FILES[0]).resolve().as_uri()+"?mode=rw", uri=True)) as db:
             if db.execute("PRAGMA wal_checkpoint(FULL)").fetchone()[0]:
-                raise RuntimeError("Unable to flush database journal")
+                raise CheckpointError()
             with closing(sqlite3.connect(snapshot)) as backup:
                 db.backup(backup)
                 backup.execute("PRAGMA journal_mode=DELETE")
@@ -76,7 +84,7 @@ def checkpoint():
         git("push","origin","HEAD:"+ref)
     advertised = git("ls-remote","--exit-code","origin",ref).split()[0]
     if advertised != revision:
-        raise RuntimeError("Remote state changed; refusing to acknowledge this checkpoint")
+        raise ConcurrencyError()
     print(f"Confirmed remote checkpoint {revision}", flush=True)
 
 

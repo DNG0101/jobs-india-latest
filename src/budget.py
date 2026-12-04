@@ -1,4 +1,5 @@
 """Conservative limits for this repository's checkpoint and short-lived artifacts."""
+from .errors import ResourceLimitError
 import argparse
 import json
 from pathlib import Path
@@ -13,12 +14,12 @@ MAX_REPO_KIB = 512 * 1024
 
 def check_outputs(repo_kib, outstanding, state_size, archive_size):
     if repo_kib >= MAX_REPO_KIB:
-        raise ValueError("Repository reached its 512 MiB operating budget")
+        raise ResourceLimitError("Repository reached its 512 MiB operating budget")
     if state_size > MAX_STATE or archive_size > MAX_SITE:
-        raise ValueError("Checkpoint or Pages archive exceeds its size budget")
+        raise ResourceLimitError("Checkpoint or Pages archive exceeds its size budget")
     # Reserve space for ZIP headers and account for uncompressed tar size.
     if outstanding + archive_size + MIB > MAX_ARTIFACTS:
-        raise ValueError("Repository artifact budget reached; retry after artifacts expire")
+        raise ResourceLimitError("Repository artifact budget reached; retry after artifacts expire")
 
 
 def main():

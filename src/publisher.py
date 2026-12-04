@@ -1,4 +1,5 @@
 """Build and verify the complete, allowlisted public snapshot."""
+from .errors import PublicationError, RetentionError, SerialNumberError
 import hashlib
 import json
 import shutil
@@ -25,14 +26,14 @@ def sha(blob):
 
 def iso(seconds):
     if type(seconds) is not int:
-        raise ValueError("Expected UTC Unix seconds")
+        raise PublicationError("Expected UTC Unix seconds")
     return datetime.fromtimestamp(seconds,timezone.utc).isoformat().replace("+00:00","Z")
 
 
 def checked_file(root,name):
     path=root/name
     if not path.is_file() or path.resolve()!=root.resolve()/name:
-        raise ValueError(f"Missing or linked publication input: {name}")
+        raise PublicationError(f"Missing or linked publication input: {name}")
     return path
 
 
@@ -44,7 +45,7 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     public={k:cfg[k] for k in ("application","display","copy","pagination")}
     public.update(default_dataset=source["default_dataset"],datasets={},discovery_days=cfg["extraction"]["discovered_on"])
     if public["default_dataset"] not in ("live","saved"):
-        raise ValueError("Invalid default dataset")
+        raise PublicationError("Invalid default dataset")
     status=dict(publication="published",scraping_enabled=cfg["scraping"]["enabled"],
                 partial=bool(source["partial"]),source_failures=runtime["consecutive_failures"],
                 last_successful_scrape=iso(source["last_success"]) if source["last_success"] is not None else None,
@@ -64,9 +65,12 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
         keys=set()
         for row in section["records"]:
             day,serial,first,end=(row[k] for k in ("date","serial_number","first_scraped_at","expires_at"))
-            if (datetime.fromtimestamp(first,IST).date().isoformat()!=day or end-first!=TTL or
-                type(serial) is not int or serial<1 or (day,serial) in keys or not isinstance(row["fields"],dict)):
-                raise ValueError("Invalid date, expiry, fields or duplicate serial in public record")
+            if type(first) is not int or type(end) is not int or end-first!=TTL or datetime.fromtimestamp(first,IST).date().isoformat()!=day:
+                raise RetentionError()
+            if type(serial) is not int or serial<1 or (day,serial) in keys:
+                raise SerialNumberError()
+            if not isinstance(row["fields"],dict):
+                raise PublicationError()
             keys.add((day,serial))
             fields={k:row["fields"][k] for k in cols if k in row["fields"]}
             item=dict(dataset=dataset,serial_number=serial,date=day,first_scraped_at=iso(first),
@@ -114,7 +118,7 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     for name,blob in files.items():
         actual=checked_file(destination,name).read_bytes()
         if actual!=blob or not isinstance(json.loads(actual),DATA.get(name,dict)):
-            raise ValueError(f"Invalid public output: {name}")
+            raise PublicationError(f"Invalid public output: {name}")
 
 
 if __name__=="__main__":
