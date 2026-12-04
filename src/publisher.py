@@ -99,6 +99,15 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
         target=destination/name
         target.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(checked_file(frontend,name),target)
+    # Each HTML release references exactly the script and styles it was built with.
+    index = destination / "index.html"
+    html = index.read_text(encoding="utf-8")
+    for asset in ("app.js", "style.css"):
+        path = destination / asset
+        versioned = path.with_stem(f"{path.stem}.{sha(path.read_bytes())[:20]}")
+        path.rename(versioned)
+        html = html.replace(f'"./{asset}"', f'"./{versioned.name}"')
+    index.write_text(html, encoding="utf-8")
     (destination/"data").mkdir()
     for name,blob in files.items():
         (destination/name).write_bytes(blob)

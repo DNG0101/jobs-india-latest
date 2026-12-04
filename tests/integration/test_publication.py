@@ -27,7 +27,16 @@ class Publication(unittest.TestCase):
             write_json(build/"state.json",{"internal":True})
             publish(Path("frontend"),build,out,config=cfg,runtime={"consecutive_failures":0})
             names={p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
-            self.assertEqual(names,set(ASSETS)|DATA.keys()|{"data/dates.json","data/public_config.json","data/status.json","data/1970-01-01.json"})
+            expected_assets=set(ASSETS)
+            for asset in ("app.js", "style.css"):
+                source=Path("frontend")/asset
+                digest=hashlib.sha256(source.read_bytes()).hexdigest()[:20]
+                versioned=source.with_stem(f"{source.stem}.{digest}").name
+                self.assertIn(f'"./{versioned}"',(out/"index.html").read_text())
+                self.assertEqual(source.read_bytes(),(out/versioned).read_bytes())
+                expected_assets.remove(asset)
+                expected_assets.add(versioned)
+            self.assertEqual(names,expected_assets|DATA.keys()|{"data/dates.json","data/public_config.json","data/status.json","data/1970-01-01.json"})
             manifest=json.loads((out/"data/dates.json").read_text())
             for name,digest in manifest["hashes"].items():
                 buf=(out/"data"/(name+".json")).read_bytes()

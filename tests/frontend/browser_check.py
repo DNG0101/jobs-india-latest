@@ -40,7 +40,8 @@ with tempfile.TemporaryDirectory() as temp:
     publish(Path("frontend"),base/"build",root,config=cfg,runtime={"consecutive_failures":0})
     cfg["application"]["name"]="New snapshot"
     publish(Path("frontend"),base/"build",root/"next",config=cfg,runtime={"consecutive_failures":0})
-    html=(root/"index.html").read_text().replace('<script type="module" src="./app.js"></script>', '')
+    bundle, = root.glob("app.*.js")
+    html=(root/"index.html").read_text().replace(f'<script type="module" src="./{bundle.name}"></script>', '')
     test="""<script type="module">
     const get=id=>document.getElementById(id), days=()=>[...get('days').children].map(b=>b.dataset.date);
     const check=(b,msg)=>{if(!b)throw Error(msg)};
@@ -87,7 +88,7 @@ with tempfile.TemporaryDirectory() as temp:
       }
     }catch(error){await native('/failed',{method:'POST',body:String(error)});}
     </script>"""
-    (root/"index.html").write_text(html.replace("</body>",test+"</body>"))
+    (root/"index.html").write_text(html.replace("</body>",test.replace("./app.js","./"+bundle.name)+"</body>"))
     passed = threading.Event()
 
     failures=[]
