@@ -57,7 +57,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode || 'publication' }}
           FETCH: ${{ steps.plan.outputs.fetch }}
-          SOURCE_TOKEN: ${{ secrets[steps.plan.outputs.secret] }}
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
           REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/source-response.json
         run: |
           set -o pipefail

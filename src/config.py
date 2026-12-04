@@ -33,7 +33,7 @@ def validate(c):
                      "bool": type(value) is bool, "body": value is None or isinstance(value,(dict,list)),
                      "strings": isinstance(value,list) and all(isinstance(x,str) for x in value),
                      "mapping": isinstance(value,dict) and all(isinstance(x,str) for x in value.values()),
-                     "secret": value is None or isinstance(value,str) and bool(re.fullmatch(r"SOURCE_[A-Z0-9_]+",value))}
+                     "secret": value is None or value == "SOURCE_TOKEN"}
             if not valid[kind]:
                 fail()
             return
