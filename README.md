@@ -27,3 +27,5 @@ Standard public Ubuntu runners and Pages operate without a paid service or payme
 Both datasets now use one SQLite identity registry and one serial sequence per India calendar date. See [Identity and retention](docs/identity-retention.md) for matching priorities, migration of existing numbers and what expires.
 
 The dashboard opens on today in India, including when the selected dataset is empty. Use the dated count buttons to browse earlier records. [Public snapshots and dashboard](docs/public-dashboard.md)
+
+Runtime checkpoints live on the scraper-state branch. Keep application and configuration changes on main. A confirmed checkpoint contains the ledger and scheduler together. See [recovery](docs/recovery.md).

@@ -1,0 +1,47 @@
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from contextlib import chdir
+from pathlib import Path
+
+from src import checkpoint
+from src.ledger import Ledger
+from src.state import write_json
+
+
+class RemoteCheckpoint(unittest.TestCase):
+    def test_restore_and_stale_writer(self):
+        def git(*args):
+            subprocess.run(["git", *args],check=True,capture_output=True)
+
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            git("init","--bare","--initial-branch=scraper-state","remote.git")
+            git("clone","remote.git",".runtime-state")
+            ledger=Ledger()
+            ledger.accept("live",("job",None,None,None),{"title":"sample"},100,100,True,set())
+            ledger.save()
+            ledger.sql.close()
+            write_json("data/scheduler.json",{"pending_publication":True,"processed":1})
+            shutil.copytree("data",".runtime-state/data")
+            git("-C",".runtime-state","add","data")
+            git("-C",".runtime-state","-c","user.name=test","-c","user.email=test@example.org","commit","-m","seed")
+            git("-C",".runtime-state","push","-u","origin","scraper-state")
+            git("clone","remote.git","stale")
+            checkpoint.checkpoint()
+            write_json("data/scheduler.json",{"pending_publication":False,"processed":1})
+            checkpoint.checkpoint()
+            shutil.rmtree("data")
+            shutil.rmtree(".runtime-state")
+            git("clone","remote.git",".runtime-state")
+            checkpoint.restore()
+            self.assertFalse(json.loads(Path("data/scheduler.json").read_text())["pending_publication"])
+            ledger=Ledger()
+            self.assertEqual([r["serial"] for r in ledger.rows("live")],[1])
+            ledger.sql.close()
+            shutil.rmtree(".runtime-state")
+            Path("stale").rename(".runtime-state")
+            write_json("data/scheduler.json",{"pending_publication":True,"processed":2})
+            with self.assertRaises(subprocess.CalledProcessError):
+                checkpoint.checkpoint()

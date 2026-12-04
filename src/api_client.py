@@ -65,7 +65,9 @@ def fetch_configured(source, limits, decode):
             spool.seek(0)
             signal.setitimer(signal.ITIMER_REAL,0)  # The source transfer is complete.
             result=decode(spool)
-            if os.getenv("REMOTIVE_RESPONSE_PATH"):
+            if (os.getenv("REMOTIVE_RESPONSE_PATH") and source.get("adapter")=="remotive"
+                    and urlsplit(url).hostname in {"remotive.com","www.remotive.com"}
+                    and not source.get("authentication_secret_name")):
                 from shutil import copyfileobj
                 spool.seek(0)
                 with open(os.environ["REMOTIVE_RESPONSE_PATH"],"wb") as dest:copyfileobj(spool,dest)

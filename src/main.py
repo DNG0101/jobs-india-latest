@@ -52,6 +52,18 @@ def process(ledger,live,check_saved):
         if saved and check_saved and c["scraping"]["enabled"] and src["adapter"] == "remotive":
             revision = git("rev-list", "-1", "HEAD", "--", SNAPSHOT, "config.json").strip()
             import_saved = bool(revision and revision != s.get("saved_input_revision"))
+        def start_progress():
+            s["pending_publication"]=True
+            progress=dict(run_id=os.getenv("GITHUB_RUN_ID"), attempt=os.getenv("GITHUB_RUN_ATTEMPT","1"))
+            s.setdefault("ingestion_progress",{})[name]=progress
+            return progress
+
+        def persist_partial():
+            ledger.save()
+            s.update(partial=True,pending_publication=True,last_processed=int(time.time()))
+            write_json(scheduler.PATH,s)
+            if os.environ.get("GITHUB_ACTIONS")=="true":
+                checkpoint()
         if saved and import_saved and src["adapter"] == "remotive":
             try:
                 rows,_=read_saved_batch()
@@ -64,22 +76,18 @@ def process(ledger,live,check_saved):
             except (OSError,ValueError,TypeError,KeyError,subprocess.CalledProcessError) as exc:
                 print(f"::warning::Saved snapshot unavailable ({type(exc).__name__}); keeping its checkpoint.")
             else:
-                batches.apply(ledger,name,key,projected,now,c,True,True,ledger.save)
+                prior_partial=s.get("partial",False)
+                batches.apply(ledger,name,key,projected,now,c,True,True,persist_partial,start_progress())
+                s["partial"]=prior_partial
                 if revision:
                     s["saved_input_revision"] = revision
         elif not saved and live:
             processing=False
             try:
-                def persist_partial():
-                    ledger.save()
-                    s.update(partial=True,pending_publication=True,last_processed=int(time.time()))
-                    write_json(scheduler.PATH,s)
-                    if os.environ.get("GITHUB_ACTIONS")=="true":
-                        checkpoint()
                 with ReverseBatch() as batch:
                     invalid=fetch_configured(src,c["safety"],lambda file: project_response(file,c,batch))
                     processing=True
-                    batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial)
+                    batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial,start_progress())
                     s["partial"]=bool(invalid or ledger.conflicts)
                     print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
             except Exception as exc:

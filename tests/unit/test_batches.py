@@ -23,3 +23,19 @@ class Checkpoints(unittest.TestCase):
         self.assertIn("old",middle[0])
         self.assertNotIn("old",titles())
         self.assertEqual(len(titles()),150)
+
+    def test_time_threshold_precedes_record_threshold(self):
+        from itertools import count
+        from unittest.mock import patch
+        from src.ledger import Ledger
+        cfg=load_config("tests/fixtures/remotive-config.json")
+        ledger=Ledger(":memory:")
+        self.addCleanup(ledger.sql.close)
+        progress={}
+        offsets=[]
+        rows=[([str(i),None,None,None],{"title":str(i)}) for i in range(10)]
+        with patch("src.batches.time.monotonic",side_effect=count(0,10)):
+            apply(ledger,"live","scope",rows,200000,cfg,False,True,
+                  lambda: offsets.append(progress["processed"]),progress)
+        self.assertTrue(0 < offsets[0] < 10)
+        self.assertEqual((progress["processed"],progress["total"]),(10,10))

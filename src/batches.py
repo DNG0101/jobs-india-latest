@@ -20,7 +20,7 @@ def atomic_record(ledger):
         db.execute("RELEASE ingestion")
 
 
-def apply(ledger, name, scope, records, first, cfg, replace, complete, persist):
+def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, progress=None):
     tuning=cfg["optimization"]
     recovery=cfg["recovery"]
     size=tuning["default_batch_size"]
@@ -30,6 +30,8 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist):
     since_save=0
     last=time.monotonic()
     initial_conflicts=ledger.conflicts
+    if progress is not None:
+        progress.update(dataset=name, processed=0, total=len(records), first_scraped_at=first)
     while offset<len(records):
         begin=time.monotonic()
         now=int(time.time())
@@ -39,6 +41,10 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist):
                 ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],seen)
             offset+=1
             since_save+=1
+            if progress is not None:
+                progress["processed"]=offset
+            if time.monotonic()-last>=recovery["checkpoint_interval_seconds"]:
+                break
         elapsed=time.monotonic()-begin
         if tuning["adaptive_batch_size"]:
             if elapsed>0.5:

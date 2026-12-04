@@ -35,12 +35,19 @@ jobs:
         run: |
           python3.12 -m unittest discover -s tests -v
           python3.12 tests/frontend/browser_check.py
+      - name: Check out authoritative state
+        if: inputs.mode != 'test' && inputs.mode != 'validate'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: scraper-state
+          path: .runtime-state
       - name: Decide and persist request reservation
         id: plan
         if: inputs.mode != 'test' && inputs.mode != 'validate'
         env:
           MODE: ${{ inputs.mode || 'publication' }}
         run: |
+          python3.12 -m src.checkpoint --restore
           python3.12 -m src.scheduler plan "$MODE"
           python3.12 -m src.checkpoint
       - name: Process eligible inputs or maintain checkpoint
@@ -60,6 +67,9 @@ jobs:
             python3.12 -m src.main --recover-interruption
           fi
           if python3.12 -c 'from src.config import load_config; raise SystemExit(not load_config()["logging"]["workflow_summary"])'; then cat "$RUNNER_TEMP/process.log" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Confirm completed processing checkpoint
+        if: steps.plan.outcome == 'success'
+        run: python3.12 -m src.checkpoint
       - name: Stage public content and check deployment eligibility
         id: stage
         if: steps.plan.outcome == 'success'
