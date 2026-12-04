@@ -1,0 +1,137 @@
+name: Publish jobs to Pages
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: publication
+permissions:
+  actions: read
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+  queue: max
+jobs:
+  publish:
+    if: github.event.repository.visibility == 'public' || github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Start workflow clock
+        run: python3 -c 'import time; print(f"SCRAPER_JOB_DEADLINE={time.monotonic()+1200}")' >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Validate central configuration
+        run: python3.12 -c 'from src.config import load_config; load_config()'
+      - name: Test the pipeline
+        if: github.event_name == 'push' || inputs.mode == 'test'
+        run: |
+          python3.12 -m unittest discover -s tests -v
+          python3.12 tests/frontend/browser_check.py
+      - name: Check out authoritative state
+        if: inputs.mode != 'test' && inputs.mode != 'validate'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: scraper-state
+          path: .runtime-state
+      - name: Decide and persist request reservation
+        id: plan
+        if: inputs.mode != 'test' && inputs.mode != 'validate'
+        env:
+          MODE: ${{ inputs.mode || 'publication' }}
+        run: |
+          python3.12 -m src.checkpoint --restore
+          python3.12 -m src.scheduler plan "$MODE"
+          python3.12 -m src.checkpoint
+      - name: Process eligible inputs or maintain checkpoint
+        if: steps.plan.outcome == 'success'
+        env:
+          MODE: ${{ inputs.mode || 'publication' }}
+          FETCH: ${{ steps.plan.outputs.fetch }}
+          SOURCE_TOKEN: ${{ secrets[steps.plan.outputs.secret] }}
+          REMOTIVE_RESPONSE_PATH: ${{ runner.temp }}/source-response.json
+        run: |
+          set -o pipefail
+          args=()
+          if [[ "$FETCH" == true ]]; then args+=(--live); fi
+          if [[ "$MODE" == normal || "$MODE" == immediate ]]; then args+=(--check-saved); fi
+          if ! python3.12 -m src.watchdog "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log"; then
+            echo "::warning::Processing interrupted. Rebuilding this publication from the committed ledger."
+            timeout --kill-after=5s 45s python3.12 -m src.main --recover-interruption
+          fi
+          if python3.12 -c 'from src.config import load_config; raise SystemExit(not load_config()["logging"]["workflow_summary"])'; then cat "$RUNNER_TEMP/process.log" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Confirm completed processing checkpoint
+        if: steps.plan.outcome == 'success'
+        run: python3.12 -m src.checkpoint
+      - name: Stage public content and check deployment eligibility
+        id: stage
+        if: steps.plan.outcome == 'success'
+        env:
+          MODE: ${{ inputs.mode || 'publication' }}
+        run: |
+          python3.12 -m src.publisher
+          python3.12 -m src.scheduler stage "$MODE"
+      - name: Package site and check repository budgets
+        if: steps.stage.outputs.deploy == 'true'
+        id: budget
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar --format=posix -cf "$RUNNER_TEMP/artifact.tar" -C dist .
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/inventory.json"
+          repo_kib=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.size')
+          /usr/bin/python3.12 -m src.budget "$repo_kib" "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/artifact.tar" "$RUNNER_TEMP/source-response.json" >> "$GITHUB_OUTPUT"
+      - name: Persist state before deployment
+        if: steps.stage.outcome == 'success'
+        run: python3.12 -m src.checkpoint
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # configure-pages@v5
+        if: steps.stage.outputs.deploy == 'true'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
+        if: steps.stage.outputs.deploy == 'true'
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+      - name: Wait for Pages artifact registration
+        if: steps.stage.outputs.deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for delay in 1 2 4 8 16 32; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq '.artifacts[] | select(.name == "github-pages" and .expired == false) | .id' | grep -q '[0-9]'; then
+              exit 0
+            fi
+            sleep "$delay"
+          done
+          echo "::error::Pages artifact registration timed out"
+          exit 1
+      - id: deploy
+        if: steps.stage.outputs.deploy == 'true'
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # deploy-pages@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
+        if: steps.budget.outputs.archive_raw == 'true'
+        with:
+          name: source-response-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/source-response.json
+          retention-days: 1
+
+      - name: Record deployment result
+        if: always() && steps.stage.outputs.deploy == 'true' && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
+        env:
+          RESULT: ${{ steps.deploy.outcome }}
+        run: |
+          if [[ "$RESULT" == success ]]; then action=ack; else action=nack; fi
+          python3.12 -m src.scheduler "$action"
+          python3.12 -m src.checkpoint
