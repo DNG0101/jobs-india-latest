@@ -83,7 +83,9 @@ def checkpoint():
         snapshot.replace(destination / FILES[0])
     for name in FILES[1:]:
         shutil.copyfile(source / name, destination / name)
-    git("add", "--", *("data/"+name for name in FILES))
+    paths = ["data/"+name for name in FILES]
+    git("ls-files", "--error-unmatch", "--", *paths)
+    git("add", "--update", "--", *paths)
     if git("diff", "--cached", "--name-only"):
         git("-c","user.name=github-actions[bot]","-c","user.email=41898282+github-actions[bot]@users.noreply.github.com",
             "commit","-m","Checkpoint scraper runtime state")

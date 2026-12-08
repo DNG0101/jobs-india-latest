@@ -27,6 +27,8 @@ class RemoteCheckpoint(unittest.TestCase):
             write_json("data/scheduler.json",dict(state,pending_publication=True,processed=1))
             shutil.copytree("data",".runtime-state/data")
             git("-C",".runtime-state","add","data")
+            Path(".runtime-state/.gitignore").write_text("/data/\n")
+            git("-C",".runtime-state","add",".gitignore")
             git("-C",".runtime-state","-c","user.name=test","-c","user.email=test@example.org","commit","-m","seed")
             git("-C",".runtime-state","push","-u","origin","scraper-state")
             git("clone","remote.git","stale")
