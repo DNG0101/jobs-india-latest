@@ -29,3 +29,11 @@ A source Retry-After in seconds or HTTP-date format sets a persisted earliest re
 Restore verifies the three committed Git blobs and SQLite relationships before use. If the digest or ledger checks fail, inspect the state branch and identify the last verified complete checkpoint before restoring all three files together. Preserve later commits for reconciliation. Transient checkpoint transport failures use bounded retries. After automatic publication retries are exhausted, correct the reported problem and run publication manually.
 
 On SIGTERM or SIGINT the supervisor requests a stop at a processing boundary. A stalled worker has a limited grace period. Following forced runner loss only checkpoints confirmed on GitHub are recoverable.
+
+### Workflow safety and run summaries
+
+Timer, publication and recovery enter the same concurrency group on main. The group keeps its active writer and queues up to 100 pending runs. Pull requests run read-only tests. Each writer loads main and the current state after admission. Publication runs directly in the same workflow. A queued run builds from the state it actually obtains.
+
+The final summary reports source admission, worker exit status, confirmed checkpoint revision and Pages deployment separately. Exit 42 means a handled source or processing failure finalized its state. Other interrupted workers rebuild offline from the remote checkpoint. A successful partial deployment can therefore appear inside a failed scraper run. Independent recovery can then verify the durable result without contacting the source.
+
+Before deployment the workflow checks the exact tar members against the staged content digest and compares the staged state revision to the current remote branch. Each retry attempt has its own named Pages artifact. All automated state writes and deployments must use this shared workflow for the revision check and deployment to remain serialized.

@@ -9,7 +9,7 @@ from .errors import (CheckpointError, ConfigurationError, PersistenceError, Publ
 def cli():
     stages = {"checkpoint": CheckpointError, "scheduler": PersistenceError,
               "main": PersistenceError, "watchdog": ResourceLimitError,
-              "budget": ResourceLimitError, "publisher": PublicationError,
+              "deployment": PublicationError, "budget": ResourceLimitError, "publisher": PublicationError,
               "recovery": RecoveryError, "validate": ConfigurationError}
     stage = sys.argv.pop(1)
     try:

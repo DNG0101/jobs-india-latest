@@ -165,4 +165,6 @@ if __name__=="__main__":
             scheduler.finish(cfg,state,False,int(time.time()))
         state.update(partial=True,pending_publication=True)
         write_json(scheduler.PATH,state)
-    main(args.live, check_saved=args.check_saved)
+    # A handled failure has already finalized local state, including source backoff.
+    if main(args.live, check_saved=args.check_saved):
+        raise SystemExit(42)

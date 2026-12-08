@@ -17,7 +17,10 @@ concurrency:
   queue: max
 jobs:
   publish:
-    if: github.event.repository.visibility == 'public' || github.event.repository.private == false
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      contains(fromJSON('["schedule","workflow_dispatch","push","workflow_run"]'), github.event_name) &&
+      (github.event.repository.visibility == 'public' || github.event.repository.private == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
@@ -30,6 +33,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
       - name: Validate central configuration
         run: python3.12 -m src.safe_run validate
       - name: Test the pipeline
@@ -56,6 +60,7 @@ jobs:
         if: steps.plan.outcome == 'success' && inputs.mode == 'recovery'
         run: timeout --kill-after=5s 90s python3.12 -m src.safe_run recovery rebuild
       - name: Process eligible inputs or maintain checkpoint
+        id: process
         if: steps.plan.outcome == 'success' && inputs.mode != 'recovery'
         env:
           MODE: ${{ inputs.mode || 'publication' }}
@@ -67,11 +72,18 @@ jobs:
           args=()
           if [[ "$FETCH" == true ]]; then args+=(--live); fi
           if [[ "$MODE" == normal || "$MODE" == immediate ]]; then args+=(--check-saved); fi
-          if ! python3.12 -m src.safe_run watchdog "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log"; then
-            echo "::warning::Processing interrupted. Rebuilding this publication from the committed ledger."
+          worker_status=0
+          python3.12 -m src.safe_run watchdog "${args[@]}" > "$RUNNER_TEMP/process.log" 2>&1 || worker_status=$?
+          cat "$RUNNER_TEMP/process.log"
+          echo "status=$worker_status" >> "$GITHUB_OUTPUT"
+          if [[ "$worker_status" != 0 && "$worker_status" != 42 ]]; then
+            # Restart offline from a fresh copy of the last confirmed remote checkpoint.
+            mv data "$RUNNER_TEMP/interrupted-data"
+            git -C .runtime-state fetch --no-tags origin refs/heads/scraper-state
+            git -C .runtime-state reset --hard FETCH_HEAD
+            python3.12 -m src.safe_run checkpoint --restore
             timeout --kill-after=5s 45s python3.12 -m src.safe_run main --recover-interruption
           fi
-          if python3.12 -c 'from src.config import load_config; raise SystemExit(not load_config()["logging"]["workflow_summary"])'; then cat "$RUNNER_TEMP/process.log" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Confirm completed processing checkpoint
         if: steps.plan.outcome == 'success'
         run: python3.12 -m src.safe_run checkpoint
@@ -86,7 +98,9 @@ jobs:
       - name: Persist state before deployment
         id: checkpoint
         if: steps.stage.outcome == 'success'
-        run: python3.12 -m src.safe_run checkpoint
+        run: |
+          python3.12 -m src.safe_run checkpoint
+          echo "revision=$(git -C .runtime-state rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Package site and check repository budgets
         if: steps.stage.outputs.deploy == 'true'
         id: budget
@@ -102,10 +116,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
         if: steps.stage.outputs.deploy == 'true'
         with:
-          name: github-pages
+          name: github-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/artifact.tar
           retention-days: 1
-          overwrite: true
           if-no-files-found: error
       - name: Wait for Pages artifact registration
         if: steps.stage.outputs.deploy == 'true'
@@ -114,16 +127,23 @@ jobs:
         run: |
           for delay in 1 2 4 8 16 32; do
             if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
-              --jq '.artifacts[] | select(.name == "github-pages" and .expired == false) | .id' | grep -q '[0-9]'; then
+              --jq '.artifacts[] | select(.name == "github-pages-'"${GITHUB_RUN_ATTEMPT}"'" and .expired == false) | .id' | grep -q '[0-9]'; then
               exit 0
             fi
             sleep "$delay"
           done
           echo "::error::Pages artifact registration timed out"
           exit 1
+      - name: Verify artifact and state branch revision
+        if: steps.stage.outputs.deploy == 'true'
+        env:
+          CHECKPOINT: ${{ steps.checkpoint.outputs.revision }}
+        run: python3.12 -m src.safe_run deployment "$RUNNER_TEMP/artifact.tar" "$CHECKPOINT"
       - id: deploy
         if: steps.stage.outputs.deploy == 'true'
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
         if: steps.budget.outputs.archive_raw == 'true'
         with:
@@ -151,4 +171,18 @@ jobs:
           echo "Offline recovery outcome: $OUTCOME (stage: $VERIFIED_STAGE)" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$VERIFIED_STAGE" == success ]]; then
             python3.12 -m src.safe_run recovery record | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Report execution and publication outcomes
+        if: always()
+        env:
+          FETCH: ${{ steps.plan.outputs.fetch }}
+          PROCESS: ${{ steps.process.outputs.status }}
+          DEPLOY: ${{ steps.deploy.outcome }}
+          REVISION: ${{ steps.checkpoint.outputs.revision }}
+        run: |
+          echo "Source request reserved: ${FETCH:-none} | Worker exit: ${PROCESS:-not run} | Pages: $DEPLOY | Checkpoint: ${REVISION:-none}" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$PROCESS" && "$PROCESS" != 0 ]]; then
+            echo "::error::Processing failed (exit $PROCESS). See the separate checkpoint and Pages outcomes."
+            exit 1
           fi
