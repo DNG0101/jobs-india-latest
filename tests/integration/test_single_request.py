@@ -47,6 +47,7 @@ class SingleSourceRequest(unittest.TestCase):
                         "-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1",
                         "-out",str(cert),"-keyout",str(key)],check=True,capture_output=True)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(cert,key)
         cls.server = ThreadingHTTPServer(("127.0.0.1",0),Origin)
         cls.addClassCleanup(cls.server.server_close)

@@ -98,7 +98,6 @@ def cli():
     if args.action=="plan":
         ok=decide(c,s,args.mode,now,os.environ["GITHUB_RUN_ID"])
         output("fetch",str(ok).lower())
-        output("secret",c["source"]["authentication_secret_name"] or "UNCONFIGURED_SOURCE_SECRET")
         print("Source request "+("reserved" if ok else "skipped")+f" ({args.mode}).")
     elif args.action=="stage":
         output("deploy",str(publication(c,s,args.mode,now)).lower())
