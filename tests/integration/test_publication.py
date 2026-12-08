@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 
 from src.config import load_config
-from src.publisher import ASSETS, DATA, publish
+from src.publisher import ASSETS, DATA, publish, scan_public_files
+from src.errors import PublicationError, SerialNumberError
+from unittest.mock import patch
 from src.state import write_json
 
 
@@ -25,7 +27,7 @@ class Publication(unittest.TestCase):
             src["saved"]["records"].append(row)
             write_json(build/"records.json",src)
             write_json(build/"state.json",{"internal":True})
-            publish(Path("frontend"),build,out,config=cfg,runtime={"consecutive_failures":0})
+            publish(Path("frontend"),build,out,config=cfg,runtime={"consecutive_failures":0},now=60)
             names={p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
             expected_assets=set(ASSETS)
             for asset in ("app.js", "style.css"):
@@ -45,18 +47,40 @@ class Publication(unittest.TestCase):
             self.assertFalse(any(b'do not publish' in path.read_bytes() for path in out.rglob("*.json")))
             row["date"]="1970-01-02";write_json(build/"records.json",src)
             with self.assertRaises(ValueError):
-                publish(Path("frontend"),build,root/"invalid",config=cfg,runtime={"consecutive_failures":0})
+                publish(Path("frontend"),build,root/"invalid",config=cfg,runtime={"consecutive_failures":0},now=60)
             (build/"records.json").unlink()
             (build/"records.json").symlink_to(build/"state.json")
             with self.assertRaises(ValueError):
-                publish(Path("frontend"),build,root/"other",config=cfg,runtime={"consecutive_failures":0})
+                publish(Path("frontend"),build,root/"other",config=cfg,runtime={"consecutive_failures":0},now=60)
+
+    def test_credential_screening(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            for payload in ({"nested":{"access_token":"secret"}},{"url":"a-live-credential"},
+                            {"text":"-----BEGIN PRIVATE KEY-----"}):
+                write_json(root/"jobs.json",payload)
+                with patch.dict("os.environ",{"SOURCE_TOKEN":"a-live-credential"}):
+                    with self.assertRaises(PublicationError):
+                        scan_public_files(root)
+
+    def test_cross_dataset_serial_and_expiry_boundary(self):
+        cfg,src=fixture()
+        row=dict(date="1970-01-01",serial_number=1,first_scraped_at=0,expires_at=172800,fields={"title":"one"})
+        src["saved"]["records"]=[row]
+        src["live"]["records"]=[row]
+        with tempfile.TemporaryDirectory() as temp:
+            out=Path(temp)/"site"
+            with self.assertRaises(SerialNumberError):
+                publish(destination=out,config=cfg,runtime={"consecutive_failures":0},source=src,now=100)
+            publish(destination=out,config=cfg,runtime={"consecutive_failures":0},source=src,now=172800)
+            self.assertEqual(json.loads((out/"data/dates.json").read_bytes())["counts"],{})
 
     def test_empty_snapshot_stable_and_excludes_source_config(self):
         cfg,src=fixture()
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);write_json(root/"build/records.json",src)
             for dest in ("one","two"):
-                publish(Path("frontend"),root/"build",root/dest,config=cfg,runtime={"consecutive_failures":0})
+                publish(Path("frontend"),root/"build",root/dest,config=cfg,runtime={"consecutive_failures":0},now=60)
             a=(root/"one/data/dates.json").read_bytes()
             self.assertEqual(a,(root/"two/data/dates.json").read_bytes())
             self.assertEqual(json.loads(a)["dates"],[])

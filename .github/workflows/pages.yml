@@ -21,6 +21,11 @@ jobs:
       github.ref == 'refs/heads/main' &&
       contains(fromJSON('["schedule","workflow_dispatch","push","workflow_run"]'), github.event_name) &&
       (github.event.repository.visibility == 'public' || github.event.repository.private == false)
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:
@@ -92,7 +97,11 @@ jobs:
         if: steps.plan.outcome == 'success'
         env:
           MODE: ${{ inputs.mode || 'publication' }}
+          SOURCE_TOKEN: ${{ secrets[steps.plan.outputs.secret] }}
+          PUBLICATION_GITHUB_TOKEN: ${{ github.token }}
         run: |
+          mv data "$RUNNER_TEMP/pre-publication-data"
+          python3.12 -m src.safe_run checkpoint --restore
           python3.12 -m src.safe_run publisher
           python3.12 -m src.safe_run scheduler stage "$MODE"
       - name: Persist state before deployment

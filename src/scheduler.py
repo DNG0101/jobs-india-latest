@@ -87,8 +87,8 @@ def publication(c,s,mode,now):
     s["pending_publication"]=digest!=s["published_digest"]
     manual = mode=="publication" or (mode=="recovery" and os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch")
     retries_left = s["publication_failures"] <= c["recovery"]["publication_max_retries"]
-    return c["publishing"]["enabled"] and (manual or
-        (s["pending_publication"] and retries_left and now>=s["publication_after"]))
+    return c["publishing"]["enabled"] and s["pending_publication"] and (manual or
+        (retries_left and now>=s["publication_after"]))
 
 
 

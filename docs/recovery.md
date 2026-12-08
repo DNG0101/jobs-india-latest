@@ -37,3 +37,11 @@ Timer, publication and recovery enter the same concurrency group on main. The gr
 The final summary reports source admission, worker exit status, confirmed checkpoint revision and Pages deployment separately. Exit 42 means a handled source or processing failure finalized its state. Other interrupted workers rebuild offline from the remote checkpoint. A successful partial deployment can therefore appear inside a failed scraper run. Independent recovery can then verify the durable result without contacting the source.
 
 Before deployment the workflow checks the exact tar members against the staged content digest and compares the staged state revision to the current remote branch. Each retry attempt has its own named Pages artifact. All automated state writes and deployments must use this shared workflow for the revision check and deployment to remain serialized.
+
+### Pages publication checks
+
+After processing, the writer confirms a remote checkpoint, restores its verified files into a clean directory and reapplies retention using one UTC cutoff. The publisher reads the restored SQLite ledger, projects approved columns and checks the per-date counts against SQL. Every active date/serial pair must be unique across datasets. The public index includes counts and hashes for one snapshot. Historical partitions disappear as their final records expire.
+
+Before upload the publisher scans every approved asset and JSON file for the supplied credentials, common token signatures, private key markers and credential-bearing JSON keys. These checks supplement the public-field allowlist. Custom fields must still contain only information suitable for public release.
+
+An unchanged acknowledged digest skips deployment even on manual publication. A changed snapshot is checkpointed as pending before upload, and only a successful Pages deployment acknowledges it. The independent recovery workflow can retry from durable state without a source request.

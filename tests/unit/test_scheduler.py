@@ -71,6 +71,7 @@ class Heartbeat(unittest.TestCase):
                 self.assertFalse(decide(self.cfg,self.state,"immediate",101,"run"))
                 self.state["published_digest"]=self.state["pending_digest"]
                 self.assertFalse(publication(self.cfg,self.state,"cleanup",102))
+                self.assertFalse(publication(self.cfg,self.state,"publication",102))
                 Path("dist/index.html").write_text("changed")
                 self.assertTrue(publication(self.cfg,self.state,"normal",103))
                 self.state["publication_failures"]=4

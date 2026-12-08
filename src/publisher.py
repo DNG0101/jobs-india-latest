@@ -2,12 +2,17 @@
 from .errors import PublicationError, RetentionError, SerialNumberError
 import hashlib
 import json
+import os
+import re
+import time
+from collections import Counter
+from contextlib import closing
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import load_config
-from .ledger import IST
+from .ledger import IST, Ledger
 from .main import SAVED_FIELDS
 from .scheduler import load as scheduler_state
 from .state import TTL
@@ -37,10 +42,14 @@ def checked_file(root,name):
     return path
 
 
-def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("dist"), *, config=None, runtime=None):
+def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("dist"), *, config=None, runtime=None, source=None, now=None):
     cfg=load_config() if config is None else config
     runtime=scheduler_state() if runtime is None else runtime
-    source=json.loads(checked_file(build,"records.json").read_bytes())
+    if source is None:
+        source=json.loads(checked_file(build,"records.json").read_bytes())
+    cutoff=int(time.time()) if now is None else now
+    serials=set()
+    counts=Counter()
     groups={}
     public={k:cfg[k] for k in ("application","display","copy","pagination")}
     public.update(default_dataset=source["default_dataset"],datasets={},discovery_days=cfg["extraction"]["discovered_on"])
@@ -67,6 +76,14 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
             day,serial,first,end=(row[k] for k in ("date","serial_number","first_scraped_at","expires_at"))
             if type(first) is not int or type(end) is not int or end-first!=TTL or datetime.fromtimestamp(first,IST).date().isoformat()!=day:
                 raise RetentionError()
+            if end<=cutoff:
+                continue
+            if first>cutoff:
+                raise RetentionError()
+            if (day,serial) in serials:
+                raise SerialNumberError()
+            serials.add((day,serial))
+            counts[day]+=1
             if type(serial) is not int or serial<1 or (day,serial) in keys:
                 raise SerialNumberError()
             if not isinstance(row["fields"],dict):
@@ -95,9 +112,13 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
         blob=encoded(dict(schema_version=1,snapshot=version,**body))
         hashes[name]=sha(blob)
         files["data/"+name+".json"]=blob
-    files["data/dates.json"]=encoded(dict(schema_version=1,snapshot=version,dates=dates,hashes=hashes))
+    files["data/dates.json"]=encoded(dict(schema_version=1,snapshot=version,dates=dates,counts=dict(counts),hashes=hashes))
     for name,value in dict(aliases,**{"records.json":compat,"date-window.json":{"discovered_on":public["discovery_days"]}}).items():
         files[name]=encoded(value)
+    for day in dates:
+        partition=json.loads(files["data/"+day+".json"])
+        if len(partition["records"])!=counts[day] or any(row["date"]!=day for row in partition["records"]):
+            raise PublicationError.issue("Date partition count or assignment mismatch")
     destination.mkdir(exist_ok=False)
     for name in ASSETS:
         target=destination/name
@@ -121,5 +142,54 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
             raise PublicationError(f"Invalid public output: {name}")
 
 
+# Values are checked without including matching material in diagnostics.
+CREDENTIAL = re.compile(rb"(?:-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|"
+                        rb"github_pat_[A-Za-z0-9_]{40,}|gh[pousr]_[A-Za-z0-9]{30,}|"
+                        rb"Bearer [A-Za-z0-9._~+/=-]{20,})",re.I)
+PRIVATE_KEY = re.compile(r"^(?:authorization|proxy_authorization|password|passwd|api_key|"
+                         r"access_token|refresh_token|client_secret|private_key|set_cookie)$",re.I)
+
+
+def scan_public_files(root):
+    secrets=[os.environ[key] for key in ("SOURCE_TOKEN","PUBLICATION_GITHUB_TOKEN") if os.environ.get(key)]
+    needles={value.encode() for value in secrets}
+    needles.update(json.dumps(value,ensure_ascii=False)[1:-1].encode() for value in secrets)
+    for path in root.rglob("*"):
+        if path.is_dir():
+            continue
+        blob=path.read_bytes()
+        if CREDENTIAL.search(blob) or any(value in blob for value in needles):
+            raise PublicationError.issue("Credential-like value in public output")
+        if path.suffix==".json":
+            def check_keys(pairs):
+                result={}
+                for key,value in pairs:
+                    if key in result or PRIVATE_KEY.fullmatch(key.replace("-","_")):
+                        raise PublicationError.issue("Repeated or credential-bearing public JSON key")
+                    result[key]=value
+                return result
+            json.loads(blob,object_pairs_hook=check_keys)
+
+
+def publish_checkpoint():
+    from .checkpoint import verify
+    cfg=load_config()
+    runtime=scheduler_state()
+    cutoff=int(time.time())
+    source={"default_dataset":"live","partial":runtime.get("partial",False),"last_success":runtime["last_success"]}
+    ledger=Ledger()
+    with closing(ledger.sql) as db:
+        verify(db)
+        ledger.expire(cutoff)
+        ledger.save()
+        ledger_counts=dict(db.execute("SELECT date,count(*) FROM active GROUP BY date"))
+        for dataset in ("saved","live"):
+            source[dataset]={"records":list(ledger.rows(dataset))}
+    publish(config=cfg,runtime=runtime,source=source,now=cutoff)
+    if json.loads(Path("dist/data/dates.json").read_bytes())["counts"]!=ledger_counts:
+        raise PublicationError.issue("Public date counts differ from the verified ledger")
+    scan_public_files(Path("dist"))
+
+
 if __name__=="__main__":
-    publish()
+    publish_checkpoint()
