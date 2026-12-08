@@ -105,7 +105,7 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     dates=sorted(groups,reverse=True)
     for day in dates:
         parts[day]={"date":day,"records":sorted(groups[day],key=lambda r:(r["serial_number"],r["dataset"]))}
-    version=sha(encoded({k:sha(encoded(v)) for k,v in parts.items()}))
+    version=sha(encoded({"counts":dict(counts),"parts":{k:sha(encoded(v)) for k,v in parts.items()}}))
     files={}
     hashes={}
     for name,body in parts.items():

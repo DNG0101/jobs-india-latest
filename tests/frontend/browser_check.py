@@ -40,12 +40,13 @@ with tempfile.TemporaryDirectory() as temp:
     old["fields"]["discovered_on"]="2026-12-01 10:00:00"
     src["saved"]["records"].append(old)
     write_json(base/"build/records.json",src)
-    publish(Path("frontend"),base/"build",root,config=cfg,runtime={"consecutive_failures":0})
+    publication_time=int(datetime.fromisoformat("2026-12-03T00:10:00+05:30").timestamp())
+    publish(Path("frontend"),base/"build",root,now=publication_time,config=cfg,runtime={"consecutive_failures":0})
     cfg["application"]["name"]="New snapshot"
     src["partial"]=True
     src["live"]["records"].append(row("2026-12-03","00:01:00",500,"New job","https://example.org/new"))
     write_json(base/"build/records.json",src)
-    publish(Path("frontend"),base/"build",root/"next",config=cfg,runtime={"consecutive_failures":0})
+    publish(Path("frontend"),base/"build",root/"next",now=publication_time,config=cfg,runtime={"consecutive_failures":0})
     bundle, = root.glob("app.*.js")
     html=(root/"index.html").read_text().replace(f'<script type="module" src="./{bundle.name}"></script>', '')
     test="""<script type="module">
