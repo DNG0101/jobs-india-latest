@@ -41,10 +41,10 @@ def decide(c, s, mode, now, run):
         s["initial_enabled_at"] = now
     base = s["last_attempt"]
     due = base+span if base is not None else s["initial_enabled_at"]+(0 if cfg["run_on_initial_setup"] else span)
-    s["next_eligible"] = max(due,s["open_until"])
+    s["next_eligible"] = max(due,s["open_until"],s.get("source_retry_at",0))
     if s["pending_publication"] and c["publishing"]["enabled"]:
         return False
-    if mode not in ("normal","immediate") or s["last_run"]==run or now<s["open_until"]:
+    if mode not in ("normal","immediate") or s["last_run"]==run or now<max(s["open_until"],s.get("source_retry_at",0)):
         return False
     if (mode=="normal" and now<due) or not allow_request(s,c["source"]["api_url"],now):
         return False
@@ -54,14 +54,17 @@ def decide(c, s, mode, now, run):
     return True
 
 
-def finish(c,s,success,now):
+def finish(c,s,success,now, *, retry_at=0, qualifying=True):
     s["outstanding_request"]=False
+    if retry_at:
+        s["source_retry_at"]=max(retry_at,s.get("source_retry_at",0))
+        s["next_eligible"]=max(s["next_eligible"] or 0,s["source_retry_at"])
     if success:
-        s.update(last_success=now, consecutive_failures=0,circuit="closed",open_until=0)
-    else:
+        s.update(source_retry_at=0,last_success=now, consecutive_failures=0,circuit="closed",open_until=0)
+    elif qualifying:
         s["consecutive_failures"]+=1
         cb=c["circuit_breaker"]
-        if s["consecutive_failures"]>=cb["consecutive_source_failure_threshold"]:
+        if cb["enabled"] and s["consecutive_failures"]>=cb["consecutive_source_failure_threshold"]:
             s["open_until"]=now+cb["cooldown_minutes"]*60
             s["next_eligible"]=max(s["next_eligible"] or 0,s["open_until"])
             s["circuit"]="open"
@@ -82,9 +85,11 @@ def publication(c,s,mode,now):
     if digest!=s["pending_digest"]:
         s.update(pending_digest=digest,publication_failures=0,publication_after=0)
     s["pending_publication"]=digest!=s["published_digest"]
-    return c["publishing"]["enabled"] and (mode=="publication" or
-        (s["pending_publication"] and (mode=="recovery" or
-         now>=s["publication_after"])))
+    manual = mode=="publication" or (mode=="recovery" and os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch")
+    retries_left = s["publication_failures"] <= c["recovery"]["publication_max_retries"]
+    return c["publishing"]["enabled"] and (manual or
+        (s["pending_publication"] and retries_left and now>=s["publication_after"]))
+
 
 
 def cli():

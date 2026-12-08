@@ -2,6 +2,12 @@ from .errors import ResponseSizeLimitError, SourceAuthenticationError, SourceRes
 from .watchdog import progress as signal_progress
 from .errors import classify
 from urllib.error import HTTPError, URLError
+import gzip
+import http.client
+import time
+import zlib
+from contextlib import ExitStack
+from email.utils import parsedate_to_datetime
 import os
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -10,6 +16,18 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 class SingleRequest(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
+
+
+def retry_at(header, now):
+    if not header:
+        return 0
+    value=header.strip()
+    try:
+        if value.isascii() and value.isdigit():
+            return now+int(value)
+        return max(0, int(parsedate_to_datetime(value).timestamp()))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 0
 
 
 def allow_request(state, url, now):
@@ -33,7 +51,7 @@ def fetch_configured(source, limits, decode):
     url=source["api_url"]
     if source["query_parameters"]:
         url+=("&" if "?" in url else "?")+urlencode(source["query_parameters"])
-    headers={**source["headers"],"Accept-Encoding":"identity","User-Agent":"jobs-india-latest/1.0"}
+    headers={**source["headers"],"Accept-Encoding":"gzip, identity","User-Agent":"jobs-india-latest/1.0"}
     if source["authentication_secret_name"]:
         token=os.environ.get("SOURCE_TOKEN")
         if not token:
@@ -43,7 +61,8 @@ def fetch_configured(source, limits, decode):
     if source["request_body"] is not None:
         body=json.dumps(source["request_body"]).encode()
         headers.setdefault("Content-Type","application/json")
-    limit=min(limits["maximum_response_size_mb"],limits["maximum_decompressed_size_mb"])*1024**2
+    limit=limits["maximum_response_size_mb"]*1024**2
+    decoded_limit=limits["maximum_decompressed_size_mb"]*1024**2
     req=Request(url,headers=headers,data=body,method=source["method"])
     def alarm(*_):
         raise TimeoutError("Source deadline elapsed")
@@ -60,7 +79,10 @@ def fetch_configured(source, limits, decode):
                 raise SourceResponseError.issue("Content-Length must be a nonnegative decimal integer")
             if length and int(length)>limit:
                 raise ResponseSizeLimitError.issue("Declared Content-Length exceeds the configured byte limit")
-            if res.headers.get("Content-Encoding","identity").lower()!="identity":
+            encoding=res.headers.get("Content-Encoding","identity").lower()
+            if res.status not in (200,201):
+                raise SourceResponseError.issue("Expected a complete successful JSON response")
+            if encoding not in ("identity","gzip"):
                 raise SourceResponseError("Encoded response declined")
             size=0
             while True:
@@ -72,24 +94,44 @@ def fetch_configured(source, limits, decode):
                 size+=len(block)
                 if size>limit:raise ResponseSizeLimitError("Response size limit")
                 signal_progress()
+                if encoding=="identity" and size>decoded_limit:
+                    raise ResponseSizeLimitError()
                 spool.write(block)
             if res.headers.get("Content-Length") and int(res.headers["Content-Length"])!=size:
                 raise SourceResponseError("Incomplete response")
             spool.seek(0)
-            signal.setitimer(signal.ITIMER_REAL,0)  # The source transfer is complete.
-            result=decode(spool)
-            if (os.getenv("REMOTIVE_RESPONSE_PATH") and source.get("adapter")=="remotive"
-                    and urlsplit(url).hostname in {"remotive.com","www.remotive.com"}
-                    and not source.get("authentication_secret_name")):
-                from shutil import copyfileobj
-                spool.seek(0)
-                with open(os.environ["REMOTIVE_RESPONSE_PATH"],"wb") as dest:copyfileobj(spool,dest)
-            return result
+            with ExitStack() as resources:
+                decoded=spool
+                if encoding=="gzip":
+                    decoded=resources.enter_context(tempfile.TemporaryFile())
+                    reader=resources.enter_context(gzip.GzipFile(fileobj=spool))
+                    left=deadline-time.monotonic()
+                    if left<=0:
+                        raise TimeoutError()
+                    signal.setitimer(signal.ITIMER_REAL,left)
+                    while block:=reader.read(min(65536,decoded_limit-decoded.tell()+1)):
+                        if decoded.tell()+len(block)>decoded_limit:
+                            raise ResponseSizeLimitError()
+                        decoded.write(block)
+                        signal_progress()
+                    decoded.seek(0)
+                signal.setitimer(signal.ITIMER_REAL,0)
+                result=decode(decoded)
+                if (os.getenv("REMOTIVE_RESPONSE_PATH") and source.get("adapter")=="remotive"
+                        and urlsplit(url).hostname in {"remotive.com","www.remotive.com"}
+                        and not source.get("authentication_secret_name")):
+                    from shutil import copyfileobj
+                    decoded.seek(0)
+                    with open(os.environ["REMOTIVE_RESPONSE_PATH"],"wb") as dest:copyfileobj(decoded,dest)
+                return result
     except (HTTPError, URLError, TimeoutError, ConnectionError) as exc:
         error=classify(exc, SourceResponseError)
         if isinstance(exc,HTTPError):
+            error.retry_at=retry_at(exc.headers.get("Retry-After"),int(time.time()))
             exc.close()
         raise error from None
+    except (gzip.BadGzipFile, zlib.error, EOFError, http.client.IncompleteRead):
+        raise SourceResponseError.issue("Incomplete or malformed source body") from None
     finally:
         signal.setitimer(signal.ITIMER_REAL,0)
         signal.signal(signal.SIGALRM,old)

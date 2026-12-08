@@ -87,4 +87,4 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
             since_save=0
             last=time.monotonic()
     with atomic_record(ledger):
-        ledger.finish_batch(name,scope,seen,replace,complete and not faults.count and ledger.conflicts==initial_conflicts)
+        ledger.finish_batch(name,scope,seen,replace,complete and bool(len(records)) and not faults.count and ledger.conflicts==initial_conflicts)

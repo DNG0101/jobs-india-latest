@@ -36,6 +36,12 @@ class Heartbeat(unittest.TestCase):
         self.cfg["scraping"]["enabled"]=True
         with self.assertRaises(ValueError):validate(self.cfg)
 
+    def test_retry_after_survives_manual_requests_and_disabled_breaker(self):
+        self.cfg["circuit_breaker"]["enabled"]=False
+        finish(self.cfg,self.state,False,100,retry_at=90000)
+        self.assertFalse(decide(self.cfg,self.state,"immediate",89999,"manual"))
+        self.assertTrue(decide(self.cfg,self.state,"immediate",90000,"manual"))
+
     def test_initial_delay_and_crash(self):
         self.cfg["scraping"]["run_on_initial_setup"]=False
         self.assertFalse(decide(self.cfg,self.state,"normal",0,"one"))
@@ -70,7 +76,9 @@ class Heartbeat(unittest.TestCase):
                 self.state["publication_failures"]=4
                 self.state["publication_after"]=10000
                 self.assertFalse(publication(self.cfg,self.state,"normal",9999))
-                self.assertTrue(publication(self.cfg,self.state,"normal",10000))
+                self.assertFalse(publication(self.cfg,self.state,"normal",10000))
+                self.assertTrue(publication(self.cfg,self.state,"publication",10000))
+                self.state["publication_failures"]=1
                 self.assertTrue(publication(self.cfg,self.state,"recovery",10000))
                 self.cfg["publishing"]["enabled"]=False
                 self.assertFalse(publication(self.cfg,self.state,"publication",10000))

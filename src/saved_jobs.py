@@ -103,14 +103,15 @@ def read_saved_batch(faults=None):
         if snapshot_changed and scope:
             active_snapshot = tree.get(SNAPSHOT)
         if active_snapshot and (snapshot_changed or (replace and not previously_replacing)):
-            batch = json.loads(git("cat-file", "blob", active_snapshot))
+            from .config import unique
+            batch = json.loads(git("cat-file", "blob", active_snapshot),object_pairs_hook=unique)
             before=faults.count
             # Replay snapshots chronologically, processing the bottom hit first in each.
             newest = {}
             for job in reversed(list(matching_jobs(batch,faults))):
                 key=("id",str(job["_source_id"])) if job["_source_id"] is not None else ("url",job["url"])
                 newest.setdefault(key,job)
-            if replace and before==faults.count:
+            if newest and replace and before==faults.count:
                 jobs.clear()
             for key,job in newest.items():
                 jobs[key]=job

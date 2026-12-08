@@ -450,7 +450,7 @@
   },
   "circuit_breaker": {
     "enabled": {
-      "const": true
+      "type": "bool"
     },
     "consecutive_source_failure_threshold": {
       "type": "positive"

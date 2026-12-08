@@ -19,3 +19,13 @@ The worker can finish its current record and flush completed work at the next bo
 Actions → **Recover jobs from checkpoint** runs on a new runner after an unsuccessful main-branch timer or Pages run, on manual dispatch, and daily at 02:19 UTC as a fallback. It shares the publication concurrency group and uses the trusted main workflow with recovery mode fixed. It restores and verifies scraper-state, closes interrupted reservations, prunes expired rows, rebuilds from the ordered ledger and compares the public digest. It can deploy a pending snapshot even while scraping is disabled. An unchanged acknowledged snapshot skips deployment. Recovery requires no source secret, saved-response import, or source request. It never replays a truncated input or promises to resume a lost response.
 
 Read the recovery run summary for every completed attempt. After successful staging, data/scheduler.json on scraper-state records last_recovery with the run ID, time and outcome. A failure before safe staging leaves the checkpoint untouched by result reporting. GitHub retains the workflow failure log even when the state branch is unavailable. Diagnostic codes and recovery guidance are defined in src/errors.py. Workflow diagnostics omit exception payloads, URLs, raw records and secret values.
+
+### Source and checkpoint failures
+
+Each admission allows one HTTPS request. Redirects and source retries are disabled. The client accepts identity and gzip bodies and checks the wire and inflated byte limits independently. A valid empty collection preserves unexpired records in replacement mode. Empty bodies, invalid UTF-8, duplicate JSON keys, and strings larger than 4 MiB fail live JSON validation before ingestion starts. Existing records still expire individually.
+
+A source Retry-After in seconds or HTTP-date format sets a persisted earliest retry time, including for manual immediate runs. Source admission also observes the configured circuit breaker and provider limits. Cleanup and offline recovery can continue during the wait.
+
+Restore verifies the three committed Git blobs and SQLite relationships before use. If the digest or ledger checks fail, inspect the state branch and identify the last verified complete checkpoint before restoring all three files together. Preserve later commits for reconciliation. Transient checkpoint transport failures use bounded retries. After automatic publication retries are exhausted, correct the reported problem and run publication manually.
+
+On SIGTERM or SIGINT the supervisor requests a stop at a processing boundary. A stalled worker has a limited grace period. Following forced runner loss only checkpoints confirmed on GitHub are recoverable.

@@ -1,4 +1,5 @@
 """Count actual HTTPS requests on a local test origin, including failure paths."""
+import gzip
 import json
 import os
 import ssl
@@ -9,7 +10,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
-from src.errors import SourceRateLimitError, SourceResponseError, SourceAuthenticationError
+from src.errors import ResponseSizeLimitError, SourceTimeoutError, SourceRateLimitError, SourceResponseError, SourceAuthenticationError
 from urllib.parse import parse_qs, urlsplit
 
 from src.api_client import fetch_configured
@@ -28,6 +29,11 @@ class Origin(BaseHTTPRequestHandler):
         if status == 429:
             self.send_header("Retry-After","0")
         self.send_header("Content-Type","text/html" if status==201 else "application/json")
+        if request.path=="/200" and "gzip" in parse_qs(request.query):
+            self.send_header("Content-Encoding","gzip")
+            self.end_headers()
+            self.wfile.write(gzip.compress(b'"'+b'x'*1100000+b'"'))
+            return
         self.end_headers()
         self.wfile.write(b'{"jobs":[{"url":"/application"}],"next":"/page2","total":500}')
 
@@ -81,13 +87,22 @@ class SingleSourceRequest(unittest.TestCase):
 
     def test_redirects_rate_limits_and_server_errors_never_repeat(self):
         for method in ("GET","POST"):
-            for code in (301,302,303,307,308,403,429,503):
+            for code in (301,302,303,307,308,400,401,403,404,408,429,503):
                 with self.subTest(method=method,code=code):
                     self.server.received.clear()
                     self.source["method"]=method
-                    with self.assertRaises({403:SourceAuthenticationError,429:SourceRateLimitError}.get(code,SourceResponseError)):
+                    with self.assertRaises({408:SourceTimeoutError,401:SourceAuthenticationError,403:SourceAuthenticationError,429:SourceRateLimitError}.get(code,SourceResponseError)):
                         self.fetch(code)
                     self.assertEqual([(r[0],r[1]) for r in self.server.received],[(method,f"/{code}")])
+
+    def test_gzip_limit_independent_of_wire_size(self):
+        self.source["query_parameters"]={"gzip":"yes"}
+        self.cfg["safety"]["maximum_decompressed_size_mb"]=1
+        with self.assertRaises(ResponseSizeLimitError):
+            self.fetch(200)
+        self.assertEqual(len(self.server.received),1)
+        self.cfg["safety"]["maximum_decompressed_size_mb"]=2
+        self.assertEqual(len(self.fetch(200)),1100000)
 
     def test_html_response_is_rejected_before_decode(self):
         with self.assertRaisesRegex(SourceResponseError,"Content-Type"):

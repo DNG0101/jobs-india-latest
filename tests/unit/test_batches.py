@@ -17,6 +17,8 @@ class Checkpoints(unittest.TestCase):
             return {r["fields"]["title"] for r in ledger.rows("live")}
         now=int(time.time())
         apply(ledger,"live","scope",[row("old")],now,cfg,False,True,lambda:None)
+        apply(ledger,"live","scope",[],now,cfg,True,True,lambda:None)
+        self.assertEqual(titles(),{"old"})
         rows=[row(str(i)) for i in range(150)]
         middle=[]
         apply(ledger,"live","scope",rows+[rows[0]],now,cfg,True,True,lambda:middle.append(titles()))

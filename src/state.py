@@ -1,5 +1,7 @@
 from .errors import PersistenceError
 import json
+import os
+from tempfile import NamedTemporaryFile
 from datetime import datetime
 from pathlib import Path
 
@@ -32,11 +34,18 @@ def ingest(bucket, projected, now, zone, replace=False, timestamps=None, start=1
 def write_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    draft = path.with_suffix(".tmp")
     blob=(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     if path == STATE and len(blob)>16*1024*1024:
         raise PersistenceError("Checkpoint exceeds repository budget")
     if path.exists() and path.read_bytes()==blob:
         return
-    draft.write_bytes(blob)
-    draft.replace(path)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        draft = Path(file.name)
+        try:
+            file.write(blob)
+            file.flush()
+            os.fsync(file.fileno())
+            file.close()
+            draft.replace(path)
+        finally:
+            draft.unlink(missing_ok=True)

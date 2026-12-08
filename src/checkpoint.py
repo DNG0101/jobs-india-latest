@@ -1,6 +1,8 @@
 """Restore and publish verified snapshots on the serialized scraper-state branch."""
 from .errors import StateCorruptionError, CheckpointError, ConcurrencyError
 from .validation import scheduler_state
+import random
+import time
 import argparse
 import json
 import shutil
@@ -15,15 +17,35 @@ CHECKOUT = Path(".runtime-state")
 FILES = ("ledger.sqlite3", "state.json", "scheduler.json")
 
 
-def git(*args):
+def git_once(*args):
     try:
         return subprocess.check_output(["git","-C",str(CHECKOUT),*args],text=True,stderr=subprocess.PIPE,timeout=30).strip()
     except subprocess.CalledProcessError as exc:
         if args[0]=="push" and any(token in exc.stderr for token in ("non-fast-forward","fetch first","[rejected]")):
             raise ConcurrencyError() from None
+        if args[0] in ("push","ls-remote") and any(message in exc.stderr.lower() for message in
+                ("could not resolve", "connection timed out", "connection reset", "error: 502", "error: 503", "error: 504")):
+            raise TimeoutError() from None
         raise CheckpointError() from None
     except subprocess.TimeoutExpired:
+        if args[0] in ("push","ls-remote"):
+            raise TimeoutError() from None
         raise CheckpointError() from None
+
+
+def git(*args):
+    from .config import load_config
+    attempt = 0
+    while True:
+        try:
+            return git_once(*args)
+        except TimeoutError:
+            config = load_config()["recovery"]
+            if attempt >= config["internal_operation_max_retries"]:
+                raise CheckpointError() from None
+            delay = config["retry_backoff_seconds"] * (2**attempt if config["exponential_backoff"] else 1)
+            time.sleep(delay + (random.random() if config["retry_jitter"] else 0))
+            attempt += 1
 
 
 def verify(db):
@@ -35,6 +57,8 @@ def verify(db):
     checks = [
         ("active serial exceeds daily counter", "SELECT 1 FROM active a LEFT JOIN counters c ON c.date=a.date WHERE c.last IS NULL OR a.serial_number>c.last OR typeof(a.serial_number)!='integer'"),
         ("invalid active expiry or IST date", "SELECT 1 FROM active WHERE expires_at-first_scraped_at!=172800 OR date IS NOT date(first_scraped_at,'unixepoch','+330 minutes') OR typeof(first_scraped_at)!='integer' OR typeof(expires_at)!='integer'"),
+        ("invalid daily counter", "SELECT 1 FROM counters WHERE typeof(last)!='integer' OR last<1 OR date IS NOT date(date,'+0 days')"),
+        ("duplicate daily serial", "SELECT 1 FROM active GROUP BY date,serial_number HAVING count(*)>1 AND (count(DISTINCT dataset)!=count(*) OR min(legacy_slot=dataset)=0)"),
         ("invalid identity alias", "SELECT 1 FROM aliases WHERE kind NOT IN ('url','fp','legacy') OR length(hash)!=64 OR hash GLOB '*[^0-9a-f]*'"),
         ("identity has no lookup key", "SELECT 1 FROM identities i WHERE strong IS NULL AND NOT EXISTS (SELECT 1 FROM aliases a WHERE a.uid=i.uid)"),
         ("invalid strong identity hash", "SELECT 1 FROM identities WHERE strong IS NOT NULL AND (length(strong)!=64 OR strong GLOB '*[^0-9a-f]*')"),
@@ -59,6 +83,12 @@ def restore():
     if Path("data").exists() and any(Path("data").iterdir()):
         raise StateCorruptionError("Restore requires a clean runtime directory")
     source = CHECKOUT / "data"
+    for name in FILES:
+        if git("rev-parse", "HEAD:data/"+name) != git("hash-object", "--no-filters", "--", "data/"+name):
+            raise StateCorruptionError.issue("Checkpoint differs from committed snapshot")
+    for suffix in ("-wal", "-shm", "-journal"):
+        if (source / (FILES[0]+suffix)).exists():
+            raise StateCorruptionError.issue("Unexpected database sidecar in restored snapshot")
     validate_metadata(source)
     with closing(sqlite3.connect((source / FILES[0]).resolve().as_uri()+"?mode=ro", uri=True)) as db:
         verify(db)

@@ -51,6 +51,8 @@ class Reader:
         self.take(b'"')
         while match := END_STRING.search(self.data,self.pos):
             self.pos = match.end()
+            if self.pos-start>4*1024*1024:
+                raise JSONParsingError.issue("JSON string exceeds 4 MiB")
             if match.group() == b'"':
                 return json.loads(self.data[start:self.pos].decode("utf-8"))
             self.pos += 1
@@ -80,6 +82,7 @@ class Reader:
             array = token == b"["
             end = b"]" if array else b"}"
             self.pos += 1
+            keys=set() if not array else None
             index = 0
             matched = remaining is SKIP or (self.wildcards and remaining[0]=="*")
             if self.peek() == end and remaining is not SKIP and self.wildcards and remaining[0]=="*":
@@ -88,6 +91,9 @@ class Reader:
                 while True:
                     member = str(index) if array else self.string()
                     if not array:
+                        if member in keys:
+                            raise JSONParsingError.issue("Duplicate JSON object key")
+                        keys.add(member)
                         self.take(b":")
                     branch = SKIP
                     if remaining is not SKIP and (remaining[0]==member or (self.wildcards and remaining[0]=="*")):
@@ -122,4 +128,7 @@ def visit_records(file, extraction, max_depth, visit):
     if not file.seek(0,2):
         raise JSONParsingError("Empty JSON response")
     with mmap(file.fileno(),0,access=ACCESS_READ) as data:
-        Reader(data,extraction["records_path"],extraction["record_structure"],max_depth,visit).run()
+        try:
+            Reader(data,extraction["records_path"],extraction["record_structure"],max_depth,visit).run()
+        except (UnicodeDecodeError,json.JSONDecodeError):
+            raise JSONParsingError.issue("Invalid UTF-8 or JSON syntax") from None

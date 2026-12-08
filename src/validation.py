@@ -37,6 +37,8 @@ def scheduler_state(state):
         invalid("last_run")
     if state["outstanding_request"] and (not state["last_run"] or state["last_attempt"] is None):
         invalid("outstanding_request")
+    if type(state.get("source_retry_at",0)) is not int or state.get("source_retry_at",0)<0:
+        invalid("source_retry_at")
     return state
 
 

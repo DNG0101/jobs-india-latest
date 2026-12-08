@@ -83,6 +83,10 @@ jobs:
         run: |
           python3.12 -m src.safe_run publisher
           python3.12 -m src.safe_run scheduler stage "$MODE"
+      - name: Persist state before deployment
+        id: checkpoint
+        if: steps.stage.outcome == 'success'
+        run: python3.12 -m src.safe_run checkpoint
       - name: Package site and check repository budgets
         if: steps.stage.outputs.deploy == 'true'
         id: budget
@@ -93,9 +97,6 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/inventory.json"
           repo_kib=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.size')
           /usr/bin/python3.12 -m src.safe_run budget "$repo_kib" "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/artifact.tar" "$RUNNER_TEMP/source-response.json" >> "$GITHUB_OUTPUT"
-      - name: Persist state before deployment
-        if: steps.stage.outcome == 'success'
-        run: python3.12 -m src.safe_run checkpoint
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # configure-pages@v5
         if: steps.stage.outputs.deploy == 'true'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
@@ -131,7 +132,7 @@ jobs:
           retention-days: 1
 
       - name: Record deployment result
-        if: always() && steps.stage.outputs.deploy == 'true' && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
+        if: always() && steps.stage.outputs.deploy == 'true' && steps.checkpoint.outcome == 'success'
         env:
           RESULT: ${{ steps.deploy.outcome }}
         run: |

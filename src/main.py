@@ -94,6 +94,7 @@ def process(ledger,live,check_saved):
                 if revision:
                     s["saved_input_revision"] = revision
         elif not saved and live:
+            retry_at=0
             processing=False
             try:
                 with ReverseBatch() as batch:
@@ -113,10 +114,11 @@ def process(ledger,live,check_saved):
                 if processing:
                     ledger.save()
                     s.update(partial=True,pending_publication=True)
+                retry_at=getattr(exc,"retry_at",0)
                 failed=True
                 report(classify(exc, PersistenceError if processing else SourceResponseError))
             s.setdefault("invalid_records",{})[name]=faults.count
-            scheduler.finish(c,s,not failed,int(time.time()))
+            scheduler.finish(c,s,not failed,int(time.time()),retry_at=retry_at,qualifying=not processing)
     ledger.expire(int(time.time()))
     if ledger.conflicts:
         report(DuplicateIdentityError())

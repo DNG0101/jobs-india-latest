@@ -159,7 +159,7 @@ def classify(exc, default):
         return exc
     if isinstance(exc, HTTPError):
         kind = {401: SourceAuthenticationError, 403: SourceAuthenticationError,
-                429: SourceRateLimitError}.get(exc.code, SourceResponseError)
+                408: SourceTimeoutError, 429: SourceRateLimitError}.get(exc.code, SourceResponseError)
         return kind()
     if isinstance(exc, ConnectionError):
         return SourceConnectionError()

@@ -65,6 +65,10 @@ def supervise(command, root, deadline, stall, memory_mb, *, poll=1, grace=GRACE)
         return 1
     worker = subprocess.Popen(command, start_new_session=True,
                               env={**os.environ, "SCRAPER_WATCH_DIR": str(root.resolve())})
+    stopping = []
+    def request_stop(signum, frame):
+        stopping.append(signum)
+    handlers = {sig: signal.signal(sig, request_stop) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
         while worker.poll() is None:
             now = time.monotonic()
@@ -72,7 +76,9 @@ def supervise(command, root, deadline, stall, memory_mb, *, poll=1, grace=GRACE)
             if current != version:
                 version, last = current, now
             reason = pressure(worker.pid, memory_mb)
-            if now >= deadline:
+            if stopping:
+                reason = "controlled shutdown signal"
+            elif now >= deadline:
                 reason = "processing or workflow time limit"
             elif now-last >= stall:
                 reason = "no worker progress"
@@ -92,7 +98,11 @@ def supervise(command, root, deadline, stall, memory_mb, *, poll=1, grace=GRACE)
             os.killpg(worker.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        worker.wait(timeout=5)
+        try:
+            worker.wait(timeout=5)
+        finally:
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
 
 
 if __name__ == "__main__":

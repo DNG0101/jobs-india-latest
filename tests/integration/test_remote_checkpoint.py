@@ -38,6 +38,13 @@ class RemoteCheckpoint(unittest.TestCase):
             shutil.rmtree("data")
             shutil.rmtree(".runtime-state")
             git("clone","remote.git",".runtime-state")
+            scheduler_path=Path(".runtime-state/data/scheduler.json")
+            original=scheduler_path.read_bytes()
+            scheduler_path.write_bytes(original+b" ")
+            from src.errors import StateCorruptionError
+            with self.assertRaises(StateCorruptionError):
+                checkpoint.restore()
+            scheduler_path.write_bytes(original)
             checkpoint.restore()
             self.assertFalse(json.loads(Path("data/scheduler.json").read_text())["pending_publication"])
             ledger=Ledger()
