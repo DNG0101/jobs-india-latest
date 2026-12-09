@@ -98,9 +98,19 @@ def process(ledger,live,check_saved):
             processing=False
             try:
                 with ReverseBatch() as batch:
-                    invalid=fetch_configured(src,c["safety"],lambda file: project_response(file,c,batch,faults))
+                    request=src.copy()
+                    cache={}
+                    scope_hash=digest([src,e,c["deduplication"]])
+                    if src["method"]=="GET" and not src["authentication_secret_name"]:
+                        if s.get("validator_scope")==scope_hash:
+                            cache["previous"]=s.get("validator_tag")
+                        request["_conditional"]=cache
+                    invalid=fetch_configured(request,c["safety"],lambda file: project_response(file,c,batch,faults))
+                    s.pop("validator_tag",None)
                     processing=True
                     batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial,start_progress(),faults)
+                    if not faults.count and not ledger.conflicts and cache.get("received"):
+                        s.update(validator_scope=scope_hash,validator_tag=cache["received"])
                     invalid=faults.count
                     s["partial"]=bool(invalid or s.get("invalid_records",{}).get("saved") or ledger.conflicts)
                     if invalid:
@@ -123,21 +133,25 @@ def process(ledger,live,check_saved):
     if ledger.conflicts:
         report(DuplicateIdentityError())
         print(f"Skipped {ledger.conflicts} ambiguous identities.")
-    for name in ("saved","live"):
-        signal_progress()
-        saved=name=="saved"
-        records=list(ledger.rows(name))
-        output[name]={"name":"Saved direct jobs" if saved else c["application"]["name"],"attribution":"Remotive" if saved else src["attribution"],"records":records,
-                      "columns":list(SAVED_FIELDS if saved else e["fields"]),
-                      "dates":sorted({r["day"] for r in records})}
-        rows=[dict(r["fields"],company_name=r["fields"].get("company"),**{("locations" if saved else "candidate_required_location"):r["fields"].get("location")}) for r in records]
-        if not saved and src["adapter"]=="generic":
-            rows=[r["fields"] for r in records]
-        write_json("build/"+("direct-jobs.json" if saved else "jobs.json"),rows)
-        print(f"{name}: {len(records)} unexpired records")
-    output.update(default_dataset="live",timezone=c["application"]["timezone"],
-                  last_success=s["last_success"],partial=s.get("partial",False),**{k:c[k] for k in ("application","display","pagination","copy")})
-    write_json("build/records.json",output)
+    if os.getenv("SCRAPER_LEDGER_ONLY")=="true":
+        for name,count in ledger.sql.execute("SELECT dataset,count(*) FROM active GROUP BY dataset"):
+            print(f"{name}: {count} unexpired records")
+    else:
+        for name in ("saved","live"):
+            signal_progress()
+            saved=name=="saved"
+            records=list(ledger.rows(name))
+            output[name]={"name":"Saved direct jobs" if saved else c["application"]["name"],"attribution":"Remotive" if saved else src["attribution"],"records":records,
+                          "columns":list(SAVED_FIELDS if saved else e["fields"]),
+                          "dates":sorted({r["day"] for r in records})}
+            rows=[dict(r["fields"],company_name=r["fields"].get("company"),**{("locations" if saved else "candidate_required_location"):r["fields"].get("location")}) for r in records]
+            if not saved and src["adapter"]=="generic":
+                rows=[r["fields"] for r in records]
+            write_json("build/"+("direct-jobs.json" if saved else "jobs.json"),rows)
+            print(f"{name}: {len(records)} unexpired records")
+        output.update(default_dataset="live",timezone=c["application"]["timezone"],
+                      last_success=s["last_success"],partial=s.get("partial",False),**{k:c[k] for k in ("application","display","pagination","copy")})
+        write_json("build/records.json",output)
     if live or ledger.sql.total_changes or s["last_processed"] is None:
         s["last_processed"]=int(time.time())
     ledger.save()

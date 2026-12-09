@@ -162,10 +162,11 @@
     "default_batch_size": 100,
     "minimum_batch_size": 25,
     "maximum_batch_size": 1000,
+    "minimum_free_disk_mb": 128,
     "memory_safety_limit_mb": 1024,
     "avoid_redundant_writes": true,
     "compact_json": true,
-    "frontend_virtualization": false,
+    "frontend_virtualization": true,
     "frontend_virtualization_threshold": 1000,
     "prevent_overlapping_frontend_requests": true
   },

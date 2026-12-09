@@ -373,6 +373,7 @@
     "maximum_batch_size": {
       "type": "positive"
     },
+    "minimum_free_disk_mb": {"type": "positive"},
     "memory_safety_limit_mb": {
       "type": "positive"
     },
@@ -383,10 +384,10 @@
       "const": true
     },
     "frontend_virtualization": {
-      "const": false
+      "type": "bool"
     },
     "frontend_virtualization_threshold": {
-      "const": 1000
+      "type": "positive"
     },
     "prevent_overlapping_frontend_requests": {
       "const": true

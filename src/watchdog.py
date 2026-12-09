@@ -38,8 +38,8 @@ def progress():
     (root / "progress").touch()
 
 
-def pressure(pid, limit_mb):
-    if min(shutil.disk_usage(".").free, shutil.disk_usage(tempfile.gettempdir()).free) < 128 * MIB:
+def pressure(pid, limit_mb, disk_mb=128):
+    if min(shutil.disk_usage(".").free, shutil.disk_usage(tempfile.gettempdir()).free) < disk_mb * MIB:
         return "low disk space"
     # Sum resident memory across the isolated worker group, including git children.
     rss = 0
@@ -55,7 +55,7 @@ def pressure(pid, limit_mb):
     return None
 
 
-def supervise(command, root, deadline, stall, memory_mb, *, poll=1, grace=GRACE):
+def supervise(command, root, deadline, stall, memory_mb, *, poll=1, grace=GRACE, disk_mb=128):
     stamp = root / "progress"
     stamp.touch()
     version = stamp.stat().st_mtime_ns
@@ -75,7 +75,7 @@ def supervise(command, root, deadline, stall, memory_mb, *, poll=1, grace=GRACE)
             current = stamp.stat().st_mtime_ns
             if current != version:
                 version, last = current, now
-            reason = pressure(worker.pid, memory_mb)
+            reason = pressure(worker.pid, memory_mb, disk_mb)
             if stopping:
                 reason = "controlled shutdown signal"
             elif now >= deadline:
@@ -116,4 +116,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         sys.exit(supervise([sys.executable, "-m", "src.safe_run", "main", *sys.argv[1:]], Path(directory),
                            deadline, recovery["maximum_stall_seconds"],
-                           config["optimization"]["memory_safety_limit_mb"]))
+                           config["optimization"]["memory_safety_limit_mb"],
+                           disk_mb=config["optimization"]["minimum_free_disk_mb"]))

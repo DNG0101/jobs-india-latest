@@ -1,6 +1,7 @@
 """Restore and publish verified snapshots on the serialized scraper-state branch."""
 from .errors import StateCorruptionError, CheckpointError, ConcurrencyError
 from .validation import scheduler_state
+import filecmp
 import random
 import time
 import argparse
@@ -40,6 +41,13 @@ def git(*args):
         try:
             return git_once(*args)
         except TimeoutError:
+            if args[0]=="push":
+                ref="refs/heads/"+BRANCH
+                remote=git("ls-remote","--exit-code","origin",ref).split()[0]
+                if remote==git_once("rev-parse","HEAD"):
+                    return remote
+                if remote!=git_once("rev-parse","origin/"+BRANCH):
+                    raise ConcurrencyError() from None
             config = load_config()["recovery"]
             if attempt >= config["internal_operation_max_retries"]:
                 raise CheckpointError() from None
@@ -101,6 +109,16 @@ def checkpoint():
     source = Path("data")
     validate_metadata(source)
     destination = CHECKOUT / "data"
+    unchanged = (not any(source.glob("ledger.sqlite3-*")) and
+                 filecmp.cmp(source/FILES[0],destination/FILES[0],shallow=False))
+    if not unchanged:
+        backup_ledger(source,destination)
+    for name in FILES[1:]:
+        shutil.copyfile(source / name, destination / name)
+    confirm_checkpoint()
+
+
+def backup_ledger(source,destination):
     with TemporaryDirectory(dir=CHECKOUT) as tmp:
         snapshot = Path(tmp) / FILES[0]
         with closing(sqlite3.connect((source / FILES[0]).resolve().as_uri()+"?mode=rw", uri=True)) as db:
@@ -111,8 +129,9 @@ def checkpoint():
                 backup.execute("PRAGMA journal_mode=DELETE")
                 verify(backup)
         snapshot.replace(destination / FILES[0])
-    for name in FILES[1:]:
-        shutil.copyfile(source / name, destination / name)
+
+
+def confirm_checkpoint():
     paths = ["data/"+name for name in FILES]
     git("ls-files", "--error-unmatch", "--", *paths)
     git("add", "--update", "--", *paths)

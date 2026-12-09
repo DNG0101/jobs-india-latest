@@ -2,6 +2,7 @@
 from .errors import ResourceLimitError
 import json
 import struct
+from mmap import mmap, ACCESS_READ
 from tempfile import TemporaryFile
 
 LENGTH = struct.Struct("<Q")
@@ -25,12 +26,14 @@ class ReverseBatch:
 
     def __iter__(self):
         end = self.file.seek(0,2)
-        while end:
-            self.file.seek(end-LENGTH.size)
-            size, = LENGTH.unpack(self.file.read(LENGTH.size))
-            end -= size+LENGTH.size
-            self.file.seek(end)
-            yield json.loads(self.file.read(size))
+        if not end:
+            return
+        with mmap(self.file.fileno(),0,access=ACCESS_READ) as data:
+            while end:
+                end -= LENGTH.size
+                size, = LENGTH.unpack_from(data,end)
+                end -= size
+                yield json.loads(data[end:end+size])
 
     def __enter__(self):
         return self

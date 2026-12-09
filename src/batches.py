@@ -47,6 +47,7 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
     since_save=0
     last=time.monotonic()
     initial_conflicts=ledger.conflicts
+    committed_changes=ledger.sql.total_changes
     if progress is not None:
         progress.update(dataset=name, processed=0, total=len(records), first_scraped_at=first)
     while offset<len(records):
@@ -83,7 +84,9 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
                 size=min(tuning["maximum_batch_size"],size*2)
         if offset<len(records) and (since_save>=recovery["checkpoint_batch_size"] or
                                     time.monotonic()-last>=recovery["checkpoint_interval_seconds"]):
-            persist()
+            if ledger.sql.total_changes!=committed_changes:
+                persist()
+                committed_changes=ledger.sql.total_changes
             since_save=0
             last=time.monotonic()
     with atomic_record(ledger):

@@ -3,7 +3,8 @@ from .errors import ConfigurationError, ConfigurationValidationError
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qsl
+from .validation import contains_private_key, credential_key, CREDENTIAL
 from zoneinfo import ZoneInfo
 from .json_input import parts
 from .remotive import search_settings
@@ -49,6 +50,8 @@ def validate(c):
             check(value[key], child, path+"."+key)
     if isinstance(c,dict) and isinstance(c.get("copy"),dict):
         c["copy"].setdefault("field_key_value_separators", {})
+    if isinstance(c,dict) and isinstance(c.get("optimization"),dict):
+        c["optimization"].setdefault("minimum_free_disk_mb",128)
     check(c,schema,"config")
     if any(not re.fullmatch(r":[ ]{0,8}", sep) for sep in c["copy"]["field_key_value_separators"].values()):
         raise ConfigurationValidationError.issue("Per-field separators must be a colon with optional spaces")
@@ -74,6 +77,10 @@ def validate(c):
         raise ConfigurationValidationError.issue("A configured source needs a credential-free HTTPS URL")
     if s["method"] not in ("GET","POST") or (s["method"]=="GET" and s["request_body"] is not None):
         raise ConfigurationValidationError.issue("Invalid source method/body combination")
+    if (contains_private_key(s["query_parameters"]) or contains_private_key(s["request_body"])
+            or any(credential_key(key) for key,_ in parse_qsl(u.query,keep_blank_values=True))
+            or CREDENTIAL.search(json.dumps(s).encode())):
+        raise ConfigurationValidationError.issue("Use source.authentication_secret_name for credentials")
     if any(k.lower() not in {"accept","content-type","accept-language"} or "\r" in v or "\n" in v for k,v in s["headers"].items()):
         raise ConfigurationValidationError.issue("Use only public content negotiation headers")
     if len({k.lower() for k in s["headers"]})!=len(s["headers"]) or any(not re.fullmatch(r"[ -~]+",v) for v in s["headers"].values()):
@@ -114,6 +121,8 @@ def validate(c):
             and 256 <= c["optimization"]["memory_safety_limit_mb"] <= 2048):
         raise ConfigurationValidationError.issue("Watchdog settings exceed the 20-minute hosted job budget")
     opt=c["optimization"]
+    if not 128<=opt["minimum_free_disk_mb"]<=4096 or not 25<=opt["frontend_virtualization_threshold"]<=5000:
+        raise ConfigurationValidationError.issue("Invalid disk reserve or virtualization threshold")
     if not opt["minimum_batch_size"]<=opt["default_batch_size"]<=opt["maximum_batch_size"]<=10000:
         raise ConfigurationValidationError.issue("Invalid batch size bounds")
     if c["recovery"]["checkpoint_batch_size"]<25 or c["recovery"]["checkpoint_interval_seconds"]<10:

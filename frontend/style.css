@@ -5,3 +5,9 @@
 #recent{margin-top:1rem}.recentScroll{overflow:auto;max-height:65vh;margin-top:1rem}
 
 #rows .selected td{background:#eef7f2}#rows .selected td:first-child{box-shadow:inset 3px 0 var(--green)}
+
+.virtual{overflow-anchor:none}
+.virtual table{table-layout:fixed;width:max(100%,var(--table-width,90rem))}
+.virtual tbody tr[data-serial] td{height:108px;padding:8px}
+.virtual td>div{max-height:91px;overflow:auto;overscroll-behavior:auto}
+.virtual th{z-index:1}

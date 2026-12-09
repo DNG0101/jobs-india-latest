@@ -7,6 +7,7 @@ const dayAt = ms => dateFmt.format(ms);
 const text = v => v==null?'':Array.isArray(v)?v.map(text).join(', '):typeof v==='object'?JSON.stringify(v):String(v);
 const dayNumber = day => Date.parse(day+'T00:00:00Z')/86400000;
 let today=dayAt(Date.now()), day=today, model=null, dataset='saved', shown=[], signature='', busy=false, refreshAt=0;
+let expiryTimer, nextExpiry=Infinity, selectedNumbers=new Set();
 let loadError='', rangeContext='', selectionRevision=0;
 
 async function read(name, query='', signal) {
@@ -18,7 +19,7 @@ const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
 async function loadSnapshot(signal) {
   const index=decode(await read('dates','?t='+Date.now(),signal));
   if(index.schema_version!==1 || !/^[a-f0-9]{64}$/.test(index.snapshot) || !Array.isArray(index.dates) ||
-     index.dates.some(d=>typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)) ||
+     index.dates.length>3 || index.dates.some(d=>typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)) ||
      new Set(index.dates).size!==index.dates.length) throw Error('Invalid index');
   if(model?.version===index.snapshot) return model;
   async function part(name){
@@ -34,15 +35,17 @@ async function loadSnapshot(signal) {
   pages.forEach((page,i)=>{
     if(page.date!==index.dates[i] || !Array.isArray(page.records) || page.records.some(r=>r.date!==page.date ||
        !Object.hasOwn(cfg.datasets,r.dataset) || !Number.isFinite(Date.parse(r.expires_at)))) throw Error('Invalid date partition');
-    const slots=new Set();
+    let lastSerial=0;
     for(const row of page.records){
-      const key=row.dataset+'/'+row.serial_number;
-      if(!Number.isSafeInteger(row.serial_number) || row.serial_number<1 || slots.has(key) ||
+      const key=row.serial_number;
+      row.deadline=Date.parse(row.expires_at);
+      if(!Number.isSafeInteger(row.serial_number) || row.serial_number<1 || key<=lastSerial ||
          !row.fields || typeof row.fields!=='object' || Array.isArray(row.fields) ||
          !Number.isFinite(Date.parse(row.first_scraped_at)) || Date.parse(row.expires_at)<=Date.parse(row.first_scraped_at))
         throw Error('Invalid public record');
-      slots.add(key);
+      lastSerial=key;
     }
+    if(index.counts && index.counts[page.date]!==page.records.length)throw Error('Invalid count');
     records.set(page.date,page.records);
   });
   return {version:index.snapshot,cfg,status,records};
@@ -78,7 +81,7 @@ async function refresh(){
   }
 }
 function eligible(r,now){
-  if(r.dataset!==dataset || Date.parse(r.expires_at)<=now || r.date>today)return false;
+  if(r.dataset!==dataset || r.deadline<=now || r.date>today)return false;
   if(dataset!=='saved')return true;
   const age=dayNumber(today)-dayNumber(String(r.fields.discovered_on||'').slice(0,10));
   return age>=0 && age<model.cfg.discovery_days;
@@ -97,38 +100,102 @@ function selected(){
   const c=model.cfg.copy,lo=el('first').valueAsNumber,hi=el('last').valueAsNumber;
   if(c.range_selection && (![el('first'),el('last')].every(input=>/^[0-9]+$/.test(input.value))||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<Number(el('first').min)||hi>Number(el('last').max)||lo>hi))return [];
   const now=Date.now();
-  return shown.filter(r=>eligible(r,now) && (!c.range_selection||(lo<=r.serial_number&&r.serial_number<=hi)));
+  const descending=model.cfg.display.row_order==='serial_descending';
+  function boundary(value,after){
+    let start=0,end=shown.length;
+    while(start<end){
+      const mid=Math.floor((start+end)/2),serial=shown[mid].serial_number;
+      if((descending?serial>value:serial<value)||(after&&serial===value))start=mid+1;
+      else end=mid;
+    }
+    return start;
+  }
+  const start=c.range_selection?boundary(descending?hi:lo,false):0;
+  const end=c.range_selection?boundary(descending?lo:hi,true):shown.length;
+  return shown.slice(start,end).filter(r=>eligible(r,now));
 }
 function selection(){
   selectionRevision++;
-  const numbers=new Set(selected().map(r=>r.serial_number)), n=numbers.size;
-  for(const row of el('rows').rows)row.classList.toggle('selected',numbers.has(Number(row.dataset.serial)));
+  selectedNumbers=new Set(selected().map(r=>r.serial_number));
+  const n=selectedNumbers.size;
+  for(const row of el('rows').rows)row.classList.toggle('selected',selectedNumbers.has(Number(row.dataset.serial)));
   el('fallback').hidden=true;el('fallback').value='';el('feedback').textContent='';
   el('selection').textContent=n+' selected'+(!n && shown.length && model.cfg.copy.range_selection ? ' · Enter a whole-number range containing an available serial.' : '');el('copy').disabled=!model.cfg.copy.enabled||n===0;
+}
+function mountRows(body,records,makeRow,threshold,reset){
+  const viewport=body.closest('div');
+  const virtual=threshold && records.length>=threshold;
+  const height=108;
+  viewport.classList.toggle('virtual',!!virtual);
+  if(reset)viewport.scrollTop=0;
+  let previous=-1;
+  function draw(){
+    const start=virtual?Math.max(0,Math.min(records.length-1,Math.floor(viewport.scrollTop/height))-8):0;
+    if(start===previous)return;
+    previous=start;
+    const end=virtual?Math.min(records.length,start+Math.ceil(innerHeight/height)+20):records.length;
+    const fragment=document.createDocumentFragment();
+    function space(size){
+      if(!size)return;
+      const tr=document.createElement('tr');
+      tr.setAttribute('aria-hidden','true');
+      const td=tr.insertCell();
+      td.style.cssText='padding:0;border:0;height:'+size*height+'px';
+      fragment.append(tr);
+    }
+    space(start);
+    for(let i=start;i<end;i++){
+      const tr=makeRow(records[i]);
+      if(virtual){
+        for(const td of tr.cells){
+          const content=document.createElement('div');
+          content.append(...td.childNodes);
+          td.append(content);
+        }
+        tr.setAttribute('aria-rowindex',i+2);
+      }
+      if(body.id==='rows' && selectedNumbers.has(records[i].serial_number))tr.classList.add('selected');
+      fragment.append(tr);
+    }
+    space(records.length-end);
+    body.replaceChildren(fragment);
+  }
+  body.closest('table').setAttribute('aria-rowcount',records.length+1);
+  viewport.onscroll=virtual?draw:null;
+  draw();
 }
 function render(reset=false){
   const now=Date.now(),clockDay=dayAt(now);
   if(clockDay!==today){today=clockDay;day=today;reset=true;}
+  if(model && !reset && signature && now<nextExpiry)return;
   el('dateTitle').textContent=fullFmt.format(Date.parse(day+'T12:00:00Z'));el('today').hidden=day!==today;
   if(!model){
     el('days').replaceChildren(Object.assign(document.createElement('button'),{textContent:shortFmt.format(now)+' (—)',disabled:true}));
     el('empty').textContent=loadError?'Data unavailable.':'Loading records…';return;
   }
+  nextExpiry=Infinity;
   const {cfg,status}=model,meta=cfg.datasets[dataset],display=cfg.display;
   const byDay=new Map([[today,[]]]);
   let outsideWindow=0;
   for(const [d,records] of model.records){
-    const active=records.filter(r=>eligible(r,now));
-    if(dataset==='saved' && d<=today)outsideWindow+=records.filter(r=>r.dataset===dataset && Date.parse(r.expires_at)>now).length-active.length;
+    const active=[];
+    for(const r of records){
+      if(r.deadline<=now || r.dataset!==dataset)continue;
+      nextExpiry=Math.min(nextExpiry,r.deadline);
+      if(eligible(r,now))active.push(r);
+      else if(dataset==='saved' && d<=today)outsideWindow++;
+    }
     if(active.length)byDay.set(d,active);
   }
+  clearTimeout(expiryTimer);
+  if(Number.isFinite(nextExpiry))expiryTimer=setTimeout(tick,Math.max(1,nextExpiry-Date.now()));
   if(!byDay.has(day)){day=today;reset=true;el('dateTitle').textContent=fullFmt.format(now);el('today').hidden=false;}
   const days=[...byDay.keys()].sort();
   if(cfg.pagination.date_order==='descending')days.reverse();
-  const list=byDay.get(day).sort((a,b)=>a.serial_number-b.serial_number);
+  const list=byDay.get(day);
   const lo=list[0]?.serial_number,hi=list.at(-1)?.serial_number;
   shown=display.row_order==='serial_descending'?[...list].reverse():list;
-  const key=JSON.stringify([model.version,dataset,today,day,outsideWindow,days.map(d=>[d,byDay.get(d).length]),shown.map(r=>r.serial_number)]);
+  const key=JSON.stringify([model.version,dataset,today,day,outsideWindow,days.map(d=>[d,byDay.get(d).length]),lo,hi]);
   if(!reset && signature===key)return;
   signature=key;
   const noun=cfg.application.record_name_plural.toLocaleLowerCase('en');
@@ -161,16 +228,17 @@ function render(reset=false){
     if(display.show_expiry_time)cell(tr,'td',timeFmt.format(Date.parse(r.expires_at)));
     return tr;
   }
-  el('rows').replaceChildren(...shown.map(recordRow));
+  mountRows(el('rows'),shown,recordRow,cfg.virtualize_after,reset);
   const priorDay=day===today && !list.length ? days.filter(d=>d<today).sort().at(-1) : null;
   el('recent').hidden=!priorDay;
+  el('recentRows').closest('div').onscroll=null;
   el('recentRows').replaceChildren();
   if(priorDay){
     const previous=[...byDay.get(priorDay)].sort((a,b)=>display.row_order==='serial_descending'
       ? b.serial_number-a.serial_number : a.serial_number-b.serial_number);
     el('recentTitle').textContent=fullFmt.format(Date.parse(priorDay+'T12:00:00Z'))+' · '+previous.length+' '+noun;
     el('recentHead').replaceChildren(header.cloneNode(true));
-    el('recentRows').replaceChildren(...previous.map(recordRow));
+    mountRows(el('recentRows'),previous,recordRow,cfg.virtualize_after,true);
     el('openRecent').onclick=()=>{day=priorDay;render(true);};
   }
   el('empty').textContent=day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
@@ -216,4 +284,5 @@ el('copy').onclick=async()=>{
 function tick(){render();notice();if(Date.now()>=refreshAt&&!document.hidden)void refresh();}
 render();await refresh();
 setInterval(tick,1000);
+window.addEventListener('resize',()=>{signature='';render();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});

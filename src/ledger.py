@@ -151,15 +151,16 @@ class Ledger:
         self.alias("fp",fp,uid)
         if uid in seen:
             return
+        payload=json.dumps(fields,ensure_ascii=False,separators=(",",":"))
         if new:
             day=datetime.fromtimestamp(first,IST).date().isoformat()
             serial,=self.sql.execute("INSERT INTO counters VALUES (?,1) ON CONFLICT(date) DO UPDATE SET last=last+1 RETURNING last",(day,)).fetchone()
             if now<first+TTL:
                 self.sql.execute("INSERT INTO active(uid,dataset,first_scraped_at,expires_at,date,serial_number,fields) VALUES(?,?,?,?,?,?,?)",
-                                 (uid,name,first,first+TTL,day,serial,json.dumps(fields)))
+                                 (uid,name,first,first+TTL,day,serial,payload))
         elif update:
             self.sql.execute("UPDATE active SET fields=? WHERE uid=? AND dataset=? AND expires_at>? AND fields<>?",
-                             (json.dumps(fields),uid,name,now,json.dumps(fields)))
+                             (payload,uid,name,now,payload))
 
         seen.add(uid)
 

@@ -23,7 +23,10 @@ class Origin(BaseHTTPRequestHandler):
         self.server.received.append((self.command,request.path,parse_qs(request.query),
                                      self.headers.get("Accept-Language"),body))
         status = int(request.path.strip("/"))
+        if self.headers.get("If-None-Match")=='"abcd"':
+            status=304
         self.send_response(status)
+        self.send_header("ETag",'"abcd"')
         if 300 <= status < 400:
             self.send_header("Location", "/200")
         if status == 429:
@@ -94,6 +97,16 @@ class SingleSourceRequest(unittest.TestCase):
                     with self.assertRaises({408:SourceTimeoutError,401:SourceAuthenticationError,403:SourceAuthenticationError,429:SourceRateLimitError}.get(code,SourceResponseError)):
                         self.fetch(code)
                     self.assertEqual([(r[0],r[1]) for r in self.server.received],[(method,f"/{code}")])
+
+    def test_conditional_response_uses_one_request(self):
+        cache={}
+        self.source["_conditional"]=cache
+        self.fetch(200)
+        self.assertEqual(cache["received"],'"abcd"')
+        cache["previous"]=cache.pop("received")
+        self.assertEqual(self.fetch(200),0)
+        self.assertEqual(len(self.server.received),2)
+        self.assertEqual(cache["received"],cache["previous"])
 
     def test_gzip_limit_independent_of_wire_size(self):
         self.source["query_parameters"]={"gzip":"yes"}

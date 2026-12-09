@@ -3,7 +3,6 @@ from .errors import PublicationError, RetentionError, SerialNumberError
 import hashlib
 import json
 import os
-import re
 import time
 from collections import Counter
 from contextlib import closing
@@ -16,6 +15,7 @@ from .ledger import IST, Ledger
 from .main import SAVED_FIELDS
 from .scheduler import load as scheduler_state
 from .state import TTL
+from .validation import CREDENTIAL, PRIVATE_KEY
 
 ASSETS = ("index.html", "app.js", "style.css", "favicon.svg", "404.html", "site/index.html")
 DATA = {"date-window.json": dict, "records.json": dict, "jobs.json": list, "direct-jobs.json": list}
@@ -52,6 +52,8 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     counts=Counter()
     groups={}
     public={k:cfg[k] for k in ("application","display","copy","pagination")}
+    opt=cfg["optimization"]
+    public["virtualize_after"]=opt["frontend_virtualization_threshold"] if opt["frontend_virtualization"] else None
     public.update(default_dataset=source["default_dataset"],datasets={},discovery_days=cfg["extraction"]["discovered_on"])
     if public["default_dataset"] not in ("live","saved"):
         raise PublicationError("Invalid default dataset")
@@ -142,14 +144,6 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
             raise PublicationError(f"Invalid public output: {name}")
 
 
-# Values are checked without including matching material in diagnostics.
-CREDENTIAL = re.compile(rb"(?:-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|"
-                        rb"github_pat_[A-Za-z0-9_]{40,}|gh[pousr]_[A-Za-z0-9]{30,}|"
-                        rb"Bearer [A-Za-z0-9._~+/=-]{20,})",re.I)
-PRIVATE_KEY = re.compile(r"^(?:authorization|proxy_authorization|password|passwd|api_key|"
-                         r"access_token|refresh_token|client_secret|private_key|set_cookie)$",re.I)
-
-
 def scan_public_files(root):
     secrets=[os.environ[key] for key in ("SOURCE_TOKEN","PUBLICATION_GITHUB_TOKEN") if os.environ.get(key)]
     needles={value.encode() for value in secrets}
@@ -183,6 +177,15 @@ def publish_checkpoint():
         ledger.expire(cutoff)
         ledger.save()
         ledger_counts=dict(db.execute("SELECT date,count(*) FROM active GROUP BY date"))
+        if cfg["logging"]["performance_metrics"]:
+            identities=db.execute("SELECT count(*) FROM identities").fetchone()[0]
+            pages=db.execute("PRAGMA page_count").fetchone()[0]
+            size=pages*db.execute("PRAGMA page_size").fetchone()[0]
+            line=f"Identity registry: {identities} entries. Ledger: {size} bytes of 16 MiB."
+            print(line)
+            if cfg["logging"]["workflow_summary"] and os.getenv("GITHUB_STEP_SUMMARY"):
+                with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+                    print(line,file=summary)
         for dataset in ("saved","live"):
             source[dataset]={"records":list(ledger.rows(dataset))}
     publish(config=cfg,runtime=runtime,source=source,now=cutoff)

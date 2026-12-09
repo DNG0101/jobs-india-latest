@@ -5,6 +5,14 @@ from src.api_client import allow_request
 
 
 class Limits(unittest.TestCase):
+    def test_sensitive_fields_are_blocked_before_checkpoint(self):
+        from unittest.mock import patch
+        from src.validation import public_fields, RecordValidationError
+        with patch.dict("os.environ",{"SOURCE_TOKEN":"private-source-value"}):
+            for row in ({"info":[{"api_key":"secret"}]},{"title":"echo private-source-value"}):
+                with self.assertRaises(RecordValidationError):
+                    public_fields(row)
+
     def test_hard_limits(self):
         budget.check_outputs(1, 0, 1, 1)
         for args in [(budget.MAX_REPO_KIB, 0, 1, 1), (1, 0, budget.MAX_STATE+1, 1),

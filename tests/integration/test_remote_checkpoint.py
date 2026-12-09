@@ -12,6 +12,12 @@ from src.state import write_json
 
 
 class RemoteCheckpoint(unittest.TestCase):
+    def test_lost_acknowledgement_checks_remote_before_repeating_push(self):
+        from unittest.mock import patch
+        with patch("src.checkpoint.git_once",side_effect=[TimeoutError(),"abc refs/heads/scraper-state","abc"]) as call:
+            self.assertEqual(checkpoint.git("push","origin","HEAD:refs/heads/scraper-state"),"abc")
+            self.assertEqual([c.args[0] for c in call.call_args_list],["push","ls-remote","rev-parse"])
+
     def test_restore_and_stale_writer(self):
         def git(*args):
             subprocess.run(["git", *args],check=True,capture_output=True)

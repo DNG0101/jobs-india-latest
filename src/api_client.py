@@ -3,6 +3,7 @@ from .watchdog import progress as signal_progress
 from .errors import classify
 from urllib.error import HTTPError, URLError
 import gzip
+import re
 import http.client
 import time
 import zlib
@@ -52,9 +53,12 @@ def fetch_configured(source, limits, decode):
     if source["query_parameters"]:
         url+=("&" if "?" in url else "?")+urlencode(source["query_parameters"])
     headers={**source["headers"],"Accept-Encoding":"gzip, identity","User-Agent":"jobs-india-latest/1.0"}
+    conditional=source.get("_conditional")
+    if conditional and conditional.get("previous"):
+        headers["If-None-Match"]=conditional["previous"]
     if source["authentication_secret_name"]:
         token=os.environ.get("SOURCE_TOKEN")
-        if not token:
+        if not token or not re.fullmatch(r"[!-~]+",token):
             raise SourceAuthenticationError("Configured secret unavailable")
         headers["Authorization"]="Bearer "+token
     body=None
@@ -117,16 +121,17 @@ def fetch_configured(source, limits, decode):
                     decoded.seek(0)
                 signal.setitimer(signal.ITIMER_REAL,0)
                 result=decode(decoded)
-                if (os.getenv("REMOTIVE_RESPONSE_PATH") and source.get("adapter")=="remotive"
-                        and urlsplit(url).hostname in {"remotive.com","www.remotive.com"}
-                        and not source.get("authentication_secret_name")):
-                    from shutil import copyfileobj
-                    decoded.seek(0)
-                    with open(os.environ["REMOTIVE_RESPONSE_PATH"],"wb") as dest:copyfileobj(decoded,dest)
+                tag=res.headers.get("ETag","")
+                if conditional is not None and re.fullmatch(r'(?:W/)?"[A-Fa-f0-9-]{4,128}"',tag):
+                    conditional["received"]=tag
                 return result
     except (HTTPError, URLError, TimeoutError, ConnectionError) as exc:
         error=classify(exc, SourceResponseError)
         if isinstance(exc,HTTPError):
+            if exc.code==304 and "If-None-Match" in headers:
+                exc.close()
+                conditional["received"]=headers["If-None-Match"]
+                return 0
             error.retry_at=retry_at(exc.headers.get("Retry-After"),int(time.time()))
             exc.close()
         raise error from None

@@ -42,6 +42,9 @@ with tempfile.TemporaryDirectory() as temp:
     write_json(base/"build/records.json",src)
     publication_time=int(datetime.fromisoformat("2026-12-03T00:10:00+05:30").timestamp())
     publish(Path("frontend"),base/"build",root,now=publication_time,config=cfg,runtime={"consecutive_failures":0})
+    cfg["optimization"]["frontend_virtualization"]=True
+    src["saved"]["records"].extend(row("2026-12-03","00:02:00",i,"Job "+str(i),"https://example.org/"+str(i))
+                                    for i in range(501,2001))
     cfg["application"]["name"]="New snapshot"
     src["partial"]=True
     src["live"]["records"].append(row("2026-12-03","00:01:00",500,"New job","https://example.org/new"))
@@ -104,6 +107,13 @@ with tempfile.TemporaryDirectory() as temp:
         stage='new';now+=6500;await pause(1700);
         check(get('title').textContent==='New snapshot' && get('alert').hidden,'snapshot recovered');
         counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–500');
+        get('source').value='saved';get('source').onchange();
+        check(get('total').textContent==='1500' && get('rows').children.length<100,'bounded virtual rows');
+        range(1999,2000);await get('copy').onclick();
+        check(copied.startsWith('1999.') && copied.includes('2000.'),'copy offscreen range');
+        get('scroll').scrollTop=get('scroll').scrollHeight;await pause(150);
+        check(get('rows').querySelector('[data-serial="2000"]'),'virtual scroll to last record');
+        get('source').value='live';get('source').onchange();
         check(get('pub').textContent.includes('Partial source update'),'partial snapshot counted');
         get('days').lastChild.click();
         now=Date.parse('2026-12-03T23:59:00+05:30');await pause(1300);
