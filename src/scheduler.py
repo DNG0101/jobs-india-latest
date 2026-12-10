@@ -76,12 +76,16 @@ def output(key,value):
             print(f"{key}={value}",file=out)
 
 
-def publication(c,s,mode,now):
+def site_digest():
     h=hashlib.sha256()
     for p in sorted(Path("dist").rglob("*")):
         if p.is_file():
             h.update(p.as_posix().encode()+b"\0"+hashlib.sha256(p.read_bytes()).digest())
-    digest=h.hexdigest()
+    return h.hexdigest()
+
+
+def publication(c,s,mode,now):
+    digest=site_digest()
     if digest!=s["pending_digest"]:
         s.update(pending_digest=digest,publication_failures=0,publication_after=0)
     s["pending_publication"]=digest!=s["published_digest"]
@@ -102,12 +106,19 @@ def cli():
     now=int(time.time())
     if args.action=="plan":
         ok=decide(c,s,args.mode,now,os.environ["GITHUB_RUN_ID"])
+        from .metrics import emit
+        emit(enabled=c["scraping"]["enabled"],due=ok or bool(c["scraping"]["enabled"] and s["next_eligible"] and now>=s["next_eligible"]))
         output("fetch",str(ok).lower())
         output("secret",c["source"]["authentication_secret_name"] or "UNCONFIGURED_SOURCE_SECRET")
         print("Source request "+("reserved" if ok else "skipped")+f" ({args.mode}).")
     elif args.action=="stage":
         output("deploy",str(publication(c,s,args.mode,now)).lower())
     elif args.action=="ack":
+        from .metrics import emit
+        dates=json.loads(Path("dist/data/dates.json").read_bytes())["dates"]
+        if "published_dates" in s:
+            emit(removed_dates=len(set(s["published_dates"])-set(dates)))
+        s["published_dates"]=dates
         s.update(published_digest=s["pending_digest"],pending_publication=False,publication_failures=0,publication_after=0)
     else:
         import random

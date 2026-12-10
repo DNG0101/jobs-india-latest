@@ -48,7 +48,10 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
     last=time.monotonic()
     initial_conflicts=ledger.conflicts
     committed_changes=ledger.sql.total_changes
+    started=time.perf_counter()
+    prior_lookup=ledger.lookup_seconds
     if progress is not None:
+        progress.update(accepted=0,updated=0,duplicates=0,conflicts=0,invalid=faults.count)
         progress.update(dataset=name, processed=0, total=len(records), first_scraped_at=first)
     while offset<len(records):
         begin=time.monotonic()
@@ -63,17 +66,20 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
             record_seen=RecordSeen(seen)
             try:
                 with atomic_record(ledger):
-                    ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],record_seen)
+                    outcome=ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],record_seen)
             except RecordValidationError:
                 if not cfg["extraction"]["skip_invalid_records"]:
                     raise
                 faults.reject(offset+1,"record transaction rolled back")
             else:
                 seen.update(record_seen.pending)
+                if progress is not None and outcome:
+                    progress[outcome]+=1
             offset+=1
             since_save+=1
             if progress is not None:
-                progress["processed"]=offset
+                progress.update(processed=offset,invalid=faults.count,lookup=ledger.lookup_seconds-prior_lookup,
+                                elapsed=time.perf_counter()-started)
             if time.monotonic()-last>=recovery["checkpoint_interval_seconds"]:
                 break
         elapsed=time.monotonic()-begin

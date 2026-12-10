@@ -2,6 +2,7 @@
 from .errors import StateCorruptionError, CheckpointError, ConcurrencyError
 from .validation import scheduler_state
 import filecmp
+from .metrics import emit, timed
 import random
 import time
 import argparse
@@ -105,6 +106,7 @@ def restore():
         shutil.copyfile(source / name, Path("data") / name)
 
 
+@timed("persistence")
 def checkpoint():
     source = Path("data")
     validate_metadata(source)
@@ -147,6 +149,7 @@ def confirm_checkpoint():
     advertised = git("ls-remote","--exit-code","origin",ref).split()[0]
     if advertised != revision:
         raise ConcurrencyError()
+    emit(checkpoints=int(revision!=tracking))
     print(f"Confirmed remote checkpoint {revision}", flush=True)
 
 

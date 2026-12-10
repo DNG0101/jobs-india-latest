@@ -2,6 +2,8 @@
 from .errors import ResourceLimitError, StateCorruptionError
 import json
 import sqlite3
+import time
+from .metrics import emit
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +34,7 @@ class Ledger:
         self.sql.execute("PRAGMA foreign_keys=ON")
         self.sql.execute("PRAGMA secure_delete=ON")
         self.conflicts=0
+        self.lookup_seconds=0.0
         try:
             version=self.sql.execute("PRAGMA user_version").fetchone()[0]
             if version==0:
@@ -142,15 +145,17 @@ class Ledger:
         return self.sql.execute("INSERT INTO identities(strong) VALUES (?)",(strong,)).lastrowid,True
 
     def accept(self,name,keys,fields,first,now,update,seen):
+        started=time.perf_counter()
         uid,new=self.resolve(keys)
+        self.lookup_seconds+=time.perf_counter()-started
         if uid is None:
             self.conflicts+=1
-            return
+            return "conflicts"
         _,url,fp,_=keys
         self.alias("url",url,uid)
         self.alias("fp",fp,uid)
         if uid in seen:
-            return
+            return "duplicates"
         payload=json.dumps(fields,ensure_ascii=False,separators=(",",":"))
         if new:
             day=datetime.fromtimestamp(first,IST).date().isoformat()
@@ -159,13 +164,18 @@ class Ledger:
                 self.sql.execute("INSERT INTO active(uid,dataset,first_scraped_at,expires_at,date,serial_number,fields) VALUES(?,?,?,?,?,?,?)",
                                  (uid,name,first,first+TTL,day,serial,payload))
         elif update:
-            self.sql.execute("UPDATE active SET fields=? WHERE uid=? AND dataset=? AND expires_at>? AND fields<>?",
+            changed=self.sql.execute("UPDATE active SET fields=? WHERE uid=? AND dataset=? AND expires_at>? AND fields<>?",
                              (payload,uid,name,now,payload))
 
         seen.add(uid)
+        if new:
+            return "accepted"
+        return "updated" if update and changed.rowcount else "duplicates"
 
     def expire(self,now):
-        self.sql.execute("DELETE FROM active WHERE expires_at<=?",(now,))
+        start=time.perf_counter()
+        removed=self.sql.execute("DELETE FROM active WHERE expires_at<=?",(now,)).rowcount
+        emit(expired=removed,retention=time.perf_counter()-start)
 
     def rows(self,name):
         for first,expires,day,serial,fields,legacy in self.sql.execute(

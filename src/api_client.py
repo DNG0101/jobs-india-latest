@@ -2,6 +2,7 @@ from .errors import ResponseSizeLimitError, SourceAuthenticationError, SourceRes
 from .watchdog import progress as signal_progress
 from .errors import classify
 from urllib.error import HTTPError, URLError
+from .metrics import emit
 import gzip
 import re
 import http.client
@@ -71,10 +72,13 @@ def fetch_configured(source, limits, decode):
     def alarm(*_):
         raise TimeoutError("Source deadline elapsed")
     old=signal.signal(signal.SIGALRM,alarm)
-    deadline=time.monotonic()+limits["overall_request_timeout_seconds"]
+    started=time.monotonic()
+    deadline=started+limits["overall_request_timeout_seconds"]
     try:
         signal.setitimer(signal.ITIMER_REAL,min(limits["connection_timeout_seconds"],limits["overall_request_timeout_seconds"]))
+        emit(requests=1)
         with build_opener(SingleRequest()).open(req,timeout=limits["read_timeout_seconds"]) as res, tempfile.TemporaryFile() as spool:
+            emit(http=res.status)
             mime=res.headers.get_content_type().lower()
             if mime!="application/json" and not (mime.startswith("application/") and mime.endswith("+json")):
                 raise SourceResponseError.issue("Content-Type must be application/json or application/*+json")
@@ -103,6 +107,7 @@ def fetch_configured(source, limits, decode):
                 spool.write(block)
             if res.headers.get("Content-Length") and int(res.headers["Content-Length"])!=size:
                 raise SourceResponseError("Incomplete response")
+            emit(response_bytes=size,download=time.monotonic()-started)
             spool.seek(0)
             with ExitStack() as resources:
                 decoded=spool
@@ -128,7 +133,9 @@ def fetch_configured(source, limits, decode):
     except (HTTPError, URLError, TimeoutError, ConnectionError) as exc:
         error=classify(exc, SourceResponseError)
         if isinstance(exc,HTTPError):
+            emit(http=exc.code,download=time.monotonic()-started)
             if exc.code==304 and "If-None-Match" in headers:
+                emit(response_bytes=0,total=0,valid=0,invalid=0)
                 exc.close()
                 conditional["received"]=headers["If-None-Match"]
                 return 0

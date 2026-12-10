@@ -83,6 +83,8 @@ def supervise(command, root, deadline, stall, memory_mb, *, poll=1, grace=GRACE,
             elif now-last >= stall:
                 reason = "no worker progress"
             if reason:
+                from .metrics import emit
+                emit(timed_out=reason in ("processing or workflow time limit","no worker progress"),cancelled=bool(stopping))
                 print(f"::warning::Watchdog stopped ingestion: {reason}", flush=True)
                 (root / "stop").touch()
                 try:

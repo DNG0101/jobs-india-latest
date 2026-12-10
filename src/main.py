@@ -44,6 +44,7 @@ def process(ledger,live,check_saved):
     window=e["discovered_on"]
     write_json("build/date-window.json",{"discovered_on":window})
     output={}
+    saved_failed=False
     failed=False
     for name in ("saved","live"):
         signal_progress()
@@ -85,6 +86,8 @@ def process(ledger,live,check_saved):
                                   public,["title","company","location"])
                     projected.append((keys,public))
             except (OSError,ValueError,TypeError,KeyError,subprocess.CalledProcessError) as exc:
+                saved_failed=True
+                s["partial"]=True
                 report(classify(exc, ExtractionError))
             else:
                 prior_partial=s.get("partial",False)
@@ -112,7 +115,7 @@ def process(ledger,live,check_saved):
                     if not faults.count and not ledger.conflicts and cache.get("received"):
                         s.update(validator_scope=scope_hash,validator_tag=cache["received"])
                     invalid=faults.count
-                    s["partial"]=bool(invalid or s.get("invalid_records",{}).get("saved") or ledger.conflicts)
+                    s["partial"]=bool(saved_failed or invalid or s.get("invalid_records",{}).get("saved") or ledger.conflicts)
                     if invalid:
                         report(RecordValidationError())
                     print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")
@@ -158,7 +161,7 @@ def process(ledger,live,check_saved):
     write_json(scheduler.PATH,s)
     if c["logging"]["performance_metrics"]:
         print(f"Processing time: {time.monotonic()-started:.3f} seconds")
-    return failed
+    return failed or saved_failed
 
 
 if __name__=="__main__":

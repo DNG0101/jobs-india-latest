@@ -7,7 +7,7 @@ from .errors import (CheckpointError, ConfigurationError, PersistenceError, Publ
 
 
 def cli():
-    stages = {"checkpoint": CheckpointError, "scheduler": PersistenceError,
+    stages = {"health": CheckpointError, "summary": PersistenceError, "checkpoint": CheckpointError, "scheduler": PersistenceError,
               "main": PersistenceError, "watchdog": ResourceLimitError,
               "deployment": PublicationError, "budget": ResourceLimitError, "publisher": PublicationError,
               "recovery": RecoveryError, "validate": ConfigurationError}

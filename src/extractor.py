@@ -63,7 +63,19 @@ def project_response(file, c, batch, faults=None):
     faults = faults or RecordFaults("live")
     ordinal=0
 
-    def visit(member, raw):
+    import time
+    from .metrics import emit
+    extraction=0.0
+
+    def visit(member,raw):
+        nonlocal extraction
+        start=time.perf_counter()
+        try:
+            project(member,raw)
+        finally:
+            extraction+=time.perf_counter()-start
+
+    def project(member, raw):
         nonlocal ordinal
         ordinal+=1
         try:
@@ -103,7 +115,10 @@ def project_response(file, c, batch, faults=None):
             return
         batch.append((ident,projected))
 
+    start=time.perf_counter()
     visit_records(file,e,c["safety"]["maximum_json_depth"],visit)
+    emit(total=ordinal,valid=len(batch),invalid=faults.count,parsing=time.perf_counter()-start-extraction,
+         extraction=extraction)
     if faults.count and not len(batch):
         raise ExtractionError("All candidate records invalid")
     return faults.count

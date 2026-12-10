@@ -44,6 +44,27 @@ def scheduler_state(state):
         raise StateCorruptionError.issue(f"scheduler.{key}: invalid or missing checkpoint value")
     if not isinstance(state,dict):
         invalid("root")
+    if type(state.get("schema_version",1)) is not int or state.get("schema_version",1)!=1:
+        invalid("schema_version")
+    progress=state.get("ingestion_progress",{})
+    if not isinstance(progress,dict) or set(progress)-{"saved","live"}:
+        invalid("ingestion_progress")
+    for dataset,item in progress.items():
+        if not isinstance(item,dict) or item.get("dataset")!=dataset:
+            invalid("ingestion_progress.dataset")
+        for key in ("processed","total","accepted","duplicates","invalid","updated","conflicts"):
+            value=item.get(key,0)
+            if type(value) is not int or value<0:
+                invalid("ingestion_progress."+key)
+        if item.get("processed",0)>item.get("total",0):
+            invalid("ingestion_progress.processed")
+        for key in ("elapsed","lookup"):
+            value=item.get(key,0)
+            if type(value) not in (float,int) or not 0<=value<86400:
+                invalid("ingestion_progress."+key)
+    if "published_dates" in state and (not isinstance(state["published_dates"],list) or
+            any(not isinstance(day,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) for day in state["published_dates"])):
+        invalid("published_dates")
     for key in ("outstanding_request","pending_publication"):
         if type(state.get(key)) is not bool:
             invalid(key)

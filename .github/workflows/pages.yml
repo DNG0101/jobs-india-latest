@@ -33,13 +33,16 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - name: Start workflow clock
-        run: python3 -c 'import time; print(f"SCRAPER_JOB_DEADLINE={time.monotonic()+1200}")' >> "$GITHUB_ENV"
+        run: |
+          echo "EXEC_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          python3 -c 'import time; print(f"SCRAPER_JOB_DEADLINE={time.monotonic()+1200}")' >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
       - name: Validate central configuration
+        id: configuration
         run: python3.12 -m src.safe_run validate
       - name: Test the pipeline
         if: (github.event_name == 'push' && inputs.mode != 'recovery') || inputs.mode == 'test'
@@ -52,6 +55,8 @@ jobs:
         with:
           ref: scraper-state
           path: .runtime-state
+      - name: Initialize isolated execution counters
+        run: echo "SCRAPER_METRICS=$RUNNER_TEMP/execution-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.jsonl" >> "$GITHUB_ENV"
       - name: Decide and persist request reservation
         id: plan
         if: inputs.mode != 'test' && inputs.mode != 'validate'
@@ -59,6 +64,7 @@ jobs:
           MODE: ${{ inputs.mode || 'publication' }}
         run: |
           python3.12 -m src.safe_run checkpoint --restore
+          python3.12 -m src.safe_run health pre
           python3.12 -m src.safe_run scheduler plan "$MODE"
           python3.12 -m src.safe_run checkpoint
       - name: Rebuild from verified state offline
@@ -100,6 +106,7 @@ jobs:
           SOURCE_TOKEN: ${{ secrets[steps.plan.outputs.secret] }}
           PUBLICATION_GITHUB_TOKEN: ${{ github.token }}
         run: |
+          echo "PREP_STARTED=$(date +%s.%N)" >> "$GITHUB_ENV"
           mv data "$RUNNER_TEMP/pre-publication-data"
           python3.12 -m src.safe_run checkpoint --restore
           python3.12 -m src.safe_run publisher
@@ -146,17 +153,24 @@ jobs:
         if: steps.stage.outputs.deploy == 'true'
         env:
           CHECKPOINT: ${{ steps.checkpoint.outputs.revision }}
-        run: python3.12 -m src.safe_run deployment "$RUNNER_TEMP/artifact.tar" "$CHECKPOINT"
+        run: |
+          python3.12 -m src.safe_run deployment "$RUNNER_TEMP/artifact.tar" "$CHECKPOINT"
+          python3.12 -c 'import os,time; from src.metrics import emit; emit(preparation=time.time()-float(os.environ["PREP_STARTED"]))'
+          echo "DEPLOY_STARTED=$(date +%s.%N)" >> "$GITHUB_ENV"
       - id: deploy
         if: steps.stage.outputs.deploy == 'true'
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
       - name: Record deployment result
+        id: ack
         if: always() && steps.stage.outputs.deploy == 'true' && steps.checkpoint.outcome == 'success'
         env:
           RESULT: ${{ steps.deploy.outcome }}
         run: |
+          if [[ -n "${DEPLOY_STARTED:-}" ]]; then
+            python3.12 -c 'import os,time; from src.metrics import emit; emit(deployment=time.time()-float(os.environ["DEPLOY_STARTED"]))'
+          fi
           if [[ "$RESULT" == success ]]; then action=ack; else action=nack; fi
           python3.12 -m src.safe_run scheduler "$action"
           python3.12 -m src.safe_run checkpoint
@@ -174,16 +188,36 @@ jobs:
             python3.12 -m src.safe_run recovery record | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Check durable state and public snapshot
+        id: post
+        if: always() && steps.plan.outcome == 'success'
+        timeout-minutes: 2
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+          DEPLOY: ${{ steps.deploy.outcome }}
+        run: python3.12 -m src.safe_run health post
       - name: Report execution and publication outcomes
         if: always()
         env:
+          MODE: ${{ inputs.mode || 'publication' }}
+          CONFIG_OK: ${{ steps.configuration.outcome }}
+          PLAN: ${{ steps.plan.outcome }}
           FETCH: ${{ steps.plan.outputs.fetch }}
           PROCESS: ${{ steps.process.outputs.status }}
+          STAGE: ${{ steps.stage.outcome }}
+          DEPLOY_DUE: ${{ steps.stage.outputs.deploy }}
           DEPLOY: ${{ steps.deploy.outcome }}
-          REVISION: ${{ steps.checkpoint.outputs.revision }}
+          ACK: ${{ steps.ack.outcome }}
+          POST: ${{ steps.post.outcome }}
+          OUTCOME: ${{ job.status }}
         run: |
-          echo "Source request reserved: ${FETCH:-none} | Worker exit: ${PROCESS:-not run} | Pages: $DEPLOY | Checkpoint: ${REVISION:-none}" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f src/summary.py ]]; then
+            python3.12 -m src.safe_run summary
+          else
+            echo "Execution $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT failed before checkout." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           if [[ -n "$PROCESS" && "$PROCESS" != 0 ]]; then
-            echo "::error::Processing failed (exit $PROCESS). See the separate checkpoint and Pages outcomes."
+            echo "::error::Worker exited with status $PROCESS. Check the separate publication result."
             exit 1
           fi
