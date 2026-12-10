@@ -33,6 +33,7 @@ with tempfile.TemporaryDirectory() as temp:
                               row("2026-12-02","22:00:00",1,"Yesterday","https://example.org/y"),
                               row("2026-12-03","00:00:00",1,"A","https://example.org/a"),
                               row("2026-12-03","00:00:01",3,"B","javascript:alert(1)")]})
+    src["saved"]["records"][0]["fields"]["title"]="Saved <strong>టీమ్</strong>"
     src["live"]["records"][-1]["legacy_slot"]=True
     src["live"]["records"][-2]["fields"]["title"]="A\nline"
     cfg["copy"]["field_key_value_separators"]={"title":": "}
@@ -66,7 +67,15 @@ with tempfile.TemporaryDirectory() as temp:
     let now=Date.parse('2026-12-03T00:10:00+05:30'), stage='old';
     Date.now=()=>now;
     const native=window.fetch.bind(window);
+    let indexRequests=0;
     window.fetch=async(url,args)=>{
+      if(typeof url==='string' && url.startsWith('./data/')){
+        if(stage==='offline') throw Error('offline');
+        if(stage==='slow' && url.includes('dates.json')){
+          indexRequests++;
+          await pause(2200);
+        }
+      }
       if(typeof url==='string' && url.startsWith('./data/') && stage!=='old'){
         if(stage==='mixed' && url.includes('2026-12-03.json'))return native(url,args);
         return native('./next/'+url.slice(2),args);
@@ -78,6 +87,8 @@ with tempfile.TemporaryDirectory() as temp:
       check(get('empty').textContent==='No jobs available for today yet.' && get('total').textContent==='0','empty today');
       check(!get('visibilityNote').hidden && get('visibilityNote').textContent.startsWith('1 unexpired saved'), 'discovery window explanation');
       check(days()[0]==='2026-12-03','today first');
+      check(innerWidth<=EXPECTED_WIDTH+32 && document.documentElement.scrollWidth<=innerWidth+2,'responsive viewport width');
+      check(get('recentRows').textContent.includes('<strong>టీమ్</strong>') && !get('recentRows').querySelector('strong'),'markup stays text');
       check(!get('recent').hidden && get('recentRows').children.length===1 && get('recentRows').textContent.includes('Saved'),'previous scrape visible from root');
       check(get('copy').disabled && get('recentRows').querySelector('a').textContent==='https://example.org/s','preview link and isolated selection');
       get('openRecent').click();
@@ -122,14 +133,22 @@ with tempfile.TemporaryDirectory() as temp:
         check(days()[0]==='2026-12-04' && get('days').firstChild.getAttribute('aria-current')==='date' &&
               get('total').textContent==='0' && get('copy').disabled,'midnight generated empty today');
         counts({'2026-12-04':0,'2026-12-03':3,'2026-12-02':1},0,'—');
-        now=Date.parse('2026-12-05T00:00:00+05:30');await pause(1400);
+        stage='slow';now+=6500;await pause(3300);
+        check(indexRequests===1,'overlapping refresh suppressed');
+        stage='offline';now=Date.parse('2026-12-05T00:00:00+05:30');
+        document.dispatchEvent(new Event('visibilitychange'));await pause(1400);
+        check(!get('alert').hidden,'offline stale snapshot retained');
         get('days').lastChild.click();
         counts({'2026-12-05':0,'2026-12-03':2},2,'3–500');
         await native('/passed',{method:'POST'});
       }
     }catch(error){await native('/failed',{method:'POST',body:String(error)});}
     </script>"""
-    (root/"index.html").write_text(html.replace("</body>",test.replace("./app.js","./"+bundle.name)+"</body>"))
+    (root/"index.html").write_text(html.replace("</body>",test.replace("./app.js","./"+bundle.name).replace("EXPECTED_WIDTH",os.getenv("BROWSER_WIDTH","1280"))+"</body>"))
+    if "BROWSER_WIDTH" in os.environ:
+        width=int(os.environ["BROWSER_WIDTH"])
+        (root/"index.html").rename(root/"test-page.html")
+        (root/"index.html").write_text(f'<iframe title="Mobile dashboard" src="./test-page.html" style="border:0;width:{width}px;height:800px"></iframe>')
     passed = threading.Event()
 
     failures=[]
@@ -148,7 +167,7 @@ with tempfile.TemporaryDirectory() as temp:
     server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(ResultHandler, directory=str(root)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as profile:
-        browser = subprocess.Popen(["firefox", "--headless", "--no-remote", "--profile", profile,
+        browser = subprocess.Popen(["firefox", "--headless","--width",os.getenv("BROWSER_WIDTH","1280"),"--height","800", "--no-remote", "--profile", profile,
             f"http://127.0.0.1:{server.server_port}/"], env={**os.environ, "MOZ_HEADLESS": "1"})
         try:
             if not passed.wait(55) or failures:

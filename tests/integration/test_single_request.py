@@ -117,6 +117,25 @@ class SingleSourceRequest(unittest.TestCase):
         self.cfg["safety"]["maximum_decompressed_size_mb"]=2
         self.assertEqual(len(self.fetch(200)),1100000)
 
+    def test_untrusted_certificate_prevents_http_request(self):
+        from src.errors import SourceConnectionError
+        with patch.dict(os.environ,{"SSL_CERT_FILE":"/dev/null"}),self.assertRaises(SourceConnectionError):
+            self.fetch(200)
+        self.assertFalse(self.server.received)
+
+    def test_missing_bearer_secret_blocks_before_connecting(self):
+        self.source["authentication_secret_name"]="SOURCE_TOKEN"
+        with patch.dict(os.environ,{"SOURCE_TOKEN":""}),self.assertRaises(SourceAuthenticationError):
+            self.fetch(200)
+        self.assertFalse(self.server.received)
+
+    def test_socket_timeout_closes_without_retry(self):
+        with patch("src.api_client.build_opener") as opener:
+            opener.return_value.open.side_effect=TimeoutError()
+            with self.assertRaises(SourceTimeoutError):
+                self.fetch(200)
+            opener.return_value.open.assert_called_once()
+
     def test_html_response_is_rejected_before_decode(self):
         with self.assertRaisesRegex(SourceResponseError,"Content-Type"):
             self.fetch(201)
