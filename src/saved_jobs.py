@@ -21,13 +21,21 @@ def git(*args):
 def replace_mode(blob):
     if not blob:
         return True
-    settings = json.loads(subprocess.check_output(
-        ["ruby", "-ryaml", "-rjson", "-e", 'puts JSON.generate(YAML.safe_load(STDIN.read).fetch("env", {}))'],
-        input=git("cat-file", "blob", blob), text=True))
-    value = str(settings.get("previous_clear", True)).lower()
-    if value not in {"true", "false"}:
-        raise ExtractionError("previous_clear must be true or false")
-    return value == "true"
+    # Only the legacy timer's top-level env block used this setting.
+    # Never execute a historic workflow or depend on an external YAML runtime.
+    in_env=False
+    value=None
+    for line in git("cat-file","blob",blob).splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            in_env=line.partition("#")[0].strip()=="env:"
+        elif in_env and line.lstrip().startswith("previous_clear:"):
+            raw=line.split(":",1)[1].partition("#")[0].strip().lower()
+            if value is not None or raw not in {"true","false",'"true"','"false"',"'true'","'false'"}:
+                raise ExtractionError("Ambiguous legacy previous_clear setting")
+            value="true" in raw
+    return True if value is None else value
 
 
 def direct_job(hit):
@@ -41,7 +49,7 @@ def direct_job(hit):
          ("title","company_name","skills","seniority","job_type","locations","url")}
     if not all(isinstance(job[k],str) and job[k].strip() for k in ("title","company_name")):
         raise ValueError()
-    stamp=hit["discovered_on"]
+    stamp=hit.get("discovered_on",fields.get("discovered_on"))
     datetime.strptime(stamp,"%Y-%m-%d %H:%M:%S")
     job["discovered_on"]=stamp
     job["_source_id"]=hit.get("id",fields.get("id"))

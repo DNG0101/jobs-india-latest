@@ -45,6 +45,7 @@ with tempfile.TemporaryDirectory() as temp:
     publication_time=int(datetime.fromisoformat("2026-12-03T00:10:00+05:30").timestamp())
     publish(Path("frontend"),base/"build",root,now=publication_time,config=cfg,runtime={"consecutive_failures":0})
     cfg["optimization"]["frontend_virtualization"]=True
+    src["default_dataset"]="live"
     src["saved"]["records"].extend(row("2026-12-03","00:02:00",i,"Job "+str(i),"https://example.org/"+str(i))
                                     for i in range(501,2001))
     cfg["application"]["name"]="New snapshot"
@@ -65,7 +66,7 @@ with tempfile.TemporaryDirectory() as temp:
         get('rows').children.length===total, 'selected count, range and table disagree');
     }
     const pause=ms=>new Promise(r=>setTimeout(r,ms));
-    let now=Date.parse('2026-12-03T00:10:00+05:30'), stage='old';
+    let now=Date.parse('2026-12-03T00:10:00+05:30'), stage=sessionStorage.directChecked?'old':'new';
     Date.now=()=>now;
     const native=window.fetch.bind(window);
     let indexRequests=0;
@@ -85,9 +86,15 @@ with tempfile.TemporaryDirectory() as temp:
     };
     try{
       await import('./app.js');
+      if(!sessionStorage.directChecked){
+        check(get('source').value==='saved' && get('total').textContent==='1500','eligible direct jobs open automatically');
+        check(get('browse').hidden,'hide search shortcut on populated dates');
+        sessionStorage.directChecked='yes';location.reload();
+      }else{
       check(get('empty').textContent==='No jobs available for today yet.' && get('total').textContent==='0','empty today');
       check(!get('visibilityNote').hidden && get('visibilityNote').textContent.startsWith('1 unexpired saved'), 'discovery window explanation');
       check(days()[0]==='2026-12-03','today first');
+      check(!get('browse').hidden && get('searchLink').href.startsWith('https://remotive.com/remote-jobs?location=India'), 'website search link');
       check(innerWidth<=EXPECTED_WIDTH+32 && document.documentElement.scrollWidth<=innerWidth+2,'responsive viewport width');
       check(get('recentRows').textContent.includes('<strong>టీమ్</strong>') && !get('recentRows').querySelector('strong'),'markup stays text');
       check(!get('recent').hidden && get('recentRows').children.length===1 && get('recentRows').textContent.includes('Saved'),'previous scrape visible from root');
@@ -142,6 +149,7 @@ with tempfile.TemporaryDirectory() as temp:
         get('days').lastChild.click();
         counts({'2026-12-05':0,'2026-12-03':2},2,'3–500');
         await native('/passed',{method:'POST'});
+      }
       }
     }catch(error){await native('/failed',{method:'POST',body:String(error)});}
     </script>"""

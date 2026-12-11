@@ -7,6 +7,7 @@ const dayAt = ms => dateFmt.format(ms);
 const text = v => v==null?'':Array.isArray(v)?v.map(text).join(', '):typeof v==='object'?JSON.stringify(v):String(v);
 const dayNumber = day => Date.parse(day+'T00:00:00Z')/86400000;
 let today=dayAt(Date.now()), day=today, model=null, dataset='saved', shown=[], signature='', busy=false, refreshAt=0;
+let manualDataset=false;
 let expiryTimer, reconcileAt=0, nextExpiry=Infinity, selectedNumbers=new Set();
 let loadError='', rangeContext='', selectionRevision=0;
 
@@ -84,8 +85,8 @@ async function refresh(){
   }
 }
 function eligible(r,now){
-  if(r.dataset!==dataset || r.deadline<=now || r.date>today)return false;
-  if(dataset!=='saved' && !model.cfg.live_discovery_filter)return true;
+  if(r.deadline<=now || r.date>today)return false;
+  if(r.dataset!=='saved' && !model.cfg.live_discovery_filter)return true;
   const age=dayNumber(today)-dayNumber(String(r.fields.discovered_on||'').slice(0,10));
   return age>=0 && age<model.cfg.discovery_days;
 }
@@ -177,7 +178,18 @@ function render(reset=false){
     el('empty').textContent=loadError?'Data unavailable.':'Loading records…';return;
   }
   nextExpiry=Infinity;
-  const {cfg,status}=model,meta=cfg.datasets[dataset],display=cfg.display;
+  const {cfg,status}=model,display=cfg.display;
+  // Keep explicit choices and historical navigation stable. With no choice,
+  // prefer fresh direct jobs, then today's feed, then an earlier direct preview.
+  if(cfg.public_feed && cfg.default_dataset==='live' && !manualDataset && day===today){
+    const current=model.records.get(today)||[];
+    const direct=r=>r.dataset==='saved' && eligible(r,now);
+    const hasLive=current.some(r=>r.dataset==='live' && eligible(r,now));
+    const preferSaved=current.some(direct) || (!hasLive && [...model.records.values()].some(rows=>rows.some(direct)));
+    const preferred=preferSaved?'saved':'live';
+    if(preferred!==dataset){dataset=preferred;el('source').value=dataset;reset=true;}
+  }
+  const meta=cfg.datasets[dataset];
   const byDay=new Map([[today,[]]]);
   let outsideWindow=0;
   for(const [d,records] of model.records){
@@ -254,6 +266,16 @@ function render(reset=false){
     note.textContent=count===1 ? 'The last scrape matched one previously seen record.' :
       'All '+count+' matches in the last scrape were previously seen. Duplicates keep their original expiry.';
   }
+  if(cfg.public_feed && day===today && !list.length && !priorDay && !outsideWindow){
+    const detail=dataset==='saved' ? 'No current direct jobs in the saved response.' :
+      'The public feed can contain fewer jobs than the website search.';
+    note.textContent=[note.textContent,detail].filter(Boolean).join(' ');
+  }
+  const link=safeUrl(cfg.browse_link);
+  const canBrowse=cfg.public_feed && link?.origin==='https://remotive.com' && link.pathname==='/remote-jobs';
+  el('browse').hidden=!canBrowse || !!list.length;
+  if(canBrowse)el('searchLink').href=link.href;
+  else el('searchLink').removeAttribute('href');
   note.hidden=!!list.length || !note.textContent;
   el('empty').hidden=!!list.length;el('scroll').hidden=!list.length;
   el('tools').hidden=!cfg.copy.enabled;
@@ -269,7 +291,7 @@ function render(reset=false){
     cfg.live_discovery_filter ? 'Search response · Direct employer links' : 'One source response per scrape';
   el('credit').textContent=meta.attribution+' · '+sourceNote;
 }
-el('source').onchange=()=>{dataset=el('source').value;day=today;render(true);};
+el('source').onchange=()=>{manualDataset=true;dataset=el('source').value;day=today;render(true);};
 for(const id of ['first','last'])el(id).oninput=selection;
 el('copy').onclick=async()=>{
   if(!model)return;
