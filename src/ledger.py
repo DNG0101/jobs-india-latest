@@ -47,14 +47,34 @@ class Ledger:
                     self.import_historical_hashes()
                 self.sql.execute("PRAGMA user_version=1")
                 self.sql.commit()
-            elif version!=1:
+                version=1
+            elif version not in (1,2):
                 raise StateCorruptionError("Unsupported ledger version")
+            if version==1:
+                self.upgrade_visibility()
             if self.sql.execute("PRAGMA quick_check").fetchone()!=("ok",):
                 raise StateCorruptionError("Invalid SQLite checkpoint")
         except BaseException:
             self.sql.rollback()
             self.sql.close()
             raise
+
+    def upgrade_visibility(self):
+        # Bootstrap guard values only from the verified v1 checkpoint.
+        self.sql.executescript("""
+            BEGIN IMMEDIATE;
+            ALTER TABLE active ADD COLUMN visible INTEGER NOT NULL DEFAULT 1 CHECK(visible IN (0,1));
+            CREATE VIEW published_rows AS SELECT * FROM active WHERE visible=1;
+            CREATE TABLE serial_guard(date TEXT PRIMARY KEY, last INTEGER NOT NULL) WITHOUT ROWID;
+            INSERT INTO serial_guard SELECT date,last FROM counters;
+            CREATE TABLE source_ids(
+                hash TEXT PRIMARY KEY, kind TEXT NOT NULL,
+                uid INTEGER NOT NULL REFERENCES identities,
+                UNIQUE(uid,kind)
+            ) WITHOUT ROWID;
+            PRAGMA user_version=2;
+            COMMIT;
+        """)
 
     def migrate(self,old):
         for name,b in old["sources"].items():
@@ -119,7 +139,33 @@ class Ledger:
         return self.sql.execute("SELECT i.uid,i.strong FROM aliases a JOIN identities i ON i.uid=a.uid WHERE kind=? AND hash=? LIMIT 2",(kind,key)).fetchall()
 
     def resolve(self,keys):
-        strong,url,fp,legacy=keys
+        identifiers,url,fp,legacy=keys
+        # Older projections use a single hash. New projections include each
+        # identifier type so a weaker match cannot replace a different primary ID.
+        typed=identifiers if isinstance(identifiers,dict) else {}
+        if not typed:
+            return self.resolve_primary(identifiers,url,fp,legacy)
+        owners=set()
+        for value in typed.values():
+            owners.update(row[0] for row in self.sql.execute(
+                "SELECT uid FROM identities WHERE strong=? UNION ALL SELECT uid FROM source_ids WHERE hash=?",
+                (value,value)))
+        if len(owners)>1:
+            return None,False
+        if owners:
+            uid=owners.pop()
+            known=dict(self.sql.execute("SELECT kind,hash FROM source_ids WHERE uid=?",(uid,)))
+            if any(kind in known and known[kind]!=value for kind,value in typed.items()):
+                return None,False
+            new=False
+        else:
+            uid,new=self.resolve_primary(next(iter(typed.values())),url,fp,legacy)
+        if uid is not None:
+            self.sql.executemany("INSERT INTO source_ids VALUES (?,?,?) ON CONFLICT(hash) DO NOTHING",
+                                 ((value,kind,uid) for kind,value in typed.items()))
+        return uid,new
+
+    def resolve_primary(self,strong,url,fp,legacy):
         if strong:
             hit=self.sql.execute("SELECT uid FROM identities WHERE strong=?",(strong,)).fetchone()
             if hit:
@@ -159,11 +205,24 @@ class Ledger:
         payload=json.dumps(fields,ensure_ascii=False,separators=(",",":"))
         if new:
             day=datetime.fromtimestamp(first,IST).date().isoformat()
+            last=self.sql.execute("SELECT last FROM counters WHERE date=?",(day,)).fetchone()
+            guard=self.sql.execute("SELECT last FROM serial_guard WHERE date=?",(day,)).fetchone()
+            if last!=guard:
+                raise StateCorruptionError.issue("Daily counter disagrees with its saved high-water mark")
             serial,=self.sql.execute("INSERT INTO counters VALUES (?,1) ON CONFLICT(date) DO UPDATE SET last=last+1 RETURNING last",(day,)).fetchone()
+            self.sql.execute("INSERT INTO serial_guard VALUES (?,?) ON CONFLICT(date) DO UPDATE SET last=excluded.last",
+                             (day,serial))
             if now<first+TTL:
                 self.sql.execute("INSERT INTO active(uid,dataset,first_scraped_at,expires_at,date,serial_number,fields) VALUES(?,?,?,?,?,?,?)",
                                  (uid,name,first,first+TTL,day,serial,payload))
-        elif update:
+        else:
+            # A hidden row may switch between an imported and live feed. Never
+            # transfer an active row or expose another dataset's field mapping.
+            self.sql.execute("""UPDATE active SET visible=1, dataset=?,
+                              fields=CASE WHEN dataset<>? THEN ? ELSE fields END
+                              WHERE uid=? AND visible=0 AND expires_at>?""",
+                             (name,name,payload,uid,now))
+        if not new and update:
             changed=self.sql.execute("UPDATE active SET fields=? WHERE uid=? AND dataset=? AND expires_at>? AND fields<>?",
                              (payload,uid,name,now,payload))
 
@@ -179,17 +238,23 @@ class Ledger:
 
     def rows(self,name):
         for first,expires,day,serial,fields,legacy in self.sql.execute(
-                "SELECT first_scraped_at,expires_at,date,serial_number,fields,legacy_slot FROM active WHERE dataset=? ORDER BY date,serial_number",(name,)):
+                "SELECT first_scraped_at,expires_at,date,serial_number,fields,legacy_slot FROM published_rows WHERE dataset=? ORDER BY date,serial_number",(name,)):
             yield dict(first_seen=first,expires=expires,day=day,serial=serial,fields=json.loads(fields),
                        first_scraped_at=first,expires_at=expires,date=day,serial_number=serial,legacy_slot=bool(legacy))
 
+    def select_scope(self,name,scope):
+        previous=self.sql.execute("SELECT scope FROM scopes WHERE dataset=?",(name,)).fetchone()
+        if previous and previous[0]!=scope:
+            self.sql.execute("UPDATE active SET visible=0 WHERE dataset=? AND visible=1",(name,))
+        if previous!=(scope,):
+            self.sql.execute("INSERT INTO scopes VALUES (?,?) ON CONFLICT(dataset) DO UPDATE SET scope=excluded.scope",
+                             (name,scope))
+
     def finish_batch(self,name,scope,seen,replace,complete):
-        prev=self.sql.execute("SELECT scope FROM scopes WHERE dataset=?",(name,)).fetchone()
-        if complete:
-            if replace or (prev and prev[0]!=scope):
-                obsolete=[(uid,) for uid, in self.sql.execute("SELECT uid FROM active WHERE dataset=?",(name,)) if uid not in seen]
-                self.sql.executemany("DELETE FROM active WHERE uid=?",obsolete)
-            self.sql.execute("INSERT INTO scopes VALUES (?,?) ON CONFLICT(dataset) DO UPDATE SET scope=excluded.scope WHERE scope<>excluded.scope",(name,scope))
+        if complete and replace:
+            obsolete=[(uid,) for uid, in self.sql.execute(
+                "SELECT uid FROM published_rows WHERE dataset=?",(name,)) if uid not in seen]
+            self.sql.executemany("UPDATE active SET visible=0 WHERE uid=?",obsolete)
 
     def save(self):
         pages=self.sql.execute("PRAGMA page_count").fetchone()[0]

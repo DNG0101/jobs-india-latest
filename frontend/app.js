@@ -85,7 +85,7 @@ async function refresh(){
 }
 function eligible(r,now){
   if(r.dataset!==dataset || r.deadline<=now || r.date>today)return false;
-  if(dataset!=='saved')return true;
+  if(dataset!=='saved' && !model.cfg.live_discovery_filter)return true;
   const age=dayNumber(today)-dayNumber(String(r.fields.discovered_on||'').slice(0,10));
   return age>=0 && age<model.cfg.discovery_days;
 }
@@ -186,7 +186,7 @@ function render(reset=false){
       if(r.deadline<=now || r.dataset!==dataset)continue;
       nextExpiry=Math.min(nextExpiry,r.deadline);
       if(eligible(r,now))active.push(r);
-      else if(dataset==='saved' && d<=today)outsideWindow++;
+      else if(d<=today)outsideWindow++;
     }
     if(active.length)byDay.set(d,active);
   }
@@ -247,7 +247,9 @@ function render(reset=false){
   el('empty').textContent=day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
   const note=el('visibilityNote');
   note.textContent=outsideWindow ? outsideWindow+' unexpired saved '+noun+' outside the '+cfg.discovery_days+'-day discovery window. This dataset reads website/search-response.json.' : '';
-  if(dataset==='live' && status.repeated_matches && day===today && !list.length){
+  if(dataset==='live' && cfg.live_discovery_filter && outsideWindow)
+    note.textContent=outsideWindow+' unexpired '+noun+' outside the '+cfg.discovery_days+'-day discovery window.';
+  if(dataset==='live' && !outsideWindow && status.repeated_matches && day===today && !list.length){
     const count=status.repeated_matches;
     note.textContent=count===1 ? 'The last scrape matched one previously seen record.' :
       'All '+count+' matches in the last scrape were previously seen. Duplicates keep their original expiry.';
@@ -262,7 +264,10 @@ function render(reset=false){
     if(reset || rangeContext!==dataset+day || !list.length || wasDisabled)input.value=(id==='first'?lo:hi)??'';
   }
   rangeContext=dataset+day;el('feedback').textContent='';el('fallback').hidden=true;selection();
-  el('credit').textContent=meta.attribution+(dataset==='live'?' · One source response per scrape.':'');
+  const sourceNote=dataset==='saved' ? 'Saved search response · Direct employer links' :
+    cfg.public_feed ? 'Public feed · Remotive listing links' :
+    cfg.live_discovery_filter ? 'Search response · Direct employer links' : 'One source response per scrape';
+  el('credit').textContent=meta.attribution+' · '+sourceNote;
 }
 el('source').onchange=()=>{dataset=el('source').value;day=today;render(true);};
 for(const id of ['first','last'])el(id).oninput=selection;

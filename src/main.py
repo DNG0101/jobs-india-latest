@@ -55,6 +55,12 @@ def process(ledger,live,check_saved):
         key=legacy if saved else digest([legacy,src["source_id"],src["method"],src["query_parameters"],src["request_body"],e["identity_fields"],c["deduplication"]["identifier_priority"]])
         if not saved and e["record_structure"] not in ("auto","array"):
             key=digest([key,e["record_structure"]])
+        if not saved and src["adapter"]=="direct_jobs":
+            key=digest([key,src["adapter"],src["search_url"]])
+        if saved and src["adapter"]!="remotive":
+            key=digest(["inactive",src["adapter"]])
+        if src["api_url"]:
+            ledger.select_scope(name,key)
         import_saved = live
         revision = None
         if saved and check_saved and c["scraping"]["enabled"] and src["adapter"] == "remotive":
@@ -137,7 +143,7 @@ def process(ledger,live,check_saved):
         report(DuplicateIdentityError())
         print(f"Skipped {ledger.conflicts} ambiguous identities.")
     if os.getenv("SCRAPER_LEDGER_ONLY")=="true":
-        for name,count in ledger.sql.execute("SELECT dataset,count(*) FROM active GROUP BY dataset"):
+        for name,count in ledger.sql.execute("SELECT dataset,count(*) FROM published_rows GROUP BY dataset"):
             print(f"{name}: {count} unexpired records")
     else:
         for name in ("saved","live"):

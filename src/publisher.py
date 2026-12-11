@@ -55,6 +55,8 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     opt=cfg["optimization"]
     public["virtualize_after"]=opt["frontend_virtualization_threshold"] if opt["frontend_virtualization"] else None
     public.update(default_dataset=source["default_dataset"],datasets={},discovery_days=cfg["extraction"]["discovered_on"])
+    public["live_discovery_filter"]=cfg["source"]["adapter"]=="direct_jobs"
+    public["public_feed"]=cfg["source"]["adapter"]=="remotive"
     if public["default_dataset"] not in ("live","saved"):
         raise PublicationError("Invalid default dataset")
     status=dict(publication="published",scraping_enabled=cfg["scraping"]["enabled"],
@@ -183,7 +185,7 @@ def publish_checkpoint():
         verify(db)
         ledger.expire(cutoff)
         ledger.save()
-        ledger_counts=dict(db.execute("SELECT date,count(*) FROM active GROUP BY date"))
+        ledger_counts=dict(db.execute("SELECT date,count(*) FROM published_rows GROUP BY date"))
         if cfg["logging"]["performance_metrics"]:
             identities=db.execute("SELECT count(*) FROM identities").fetchone()[0]
             pages=db.execute("PRAGMA page_count").fetchone()[0]

@@ -37,6 +37,7 @@ class RecordSeen:
 
 
 def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, progress=None, faults=None):
+    ledger.select_scope(name,scope)
     faults=faults or RecordFaults(name)
     tuning=cfg["optimization"]
     recovery=cfg["recovery"]
@@ -47,7 +48,6 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
     since_save=0
     last=time.monotonic()
     initial_conflicts=ledger.conflicts
-    committed_changes=ledger.sql.total_changes
     started=time.perf_counter()
     prior_lookup=ledger.lookup_seconds
     if progress is not None:
@@ -90,9 +90,8 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
                 size=min(tuning["maximum_batch_size"],size*2)
         if offset<len(records) and (since_save>=recovery["checkpoint_batch_size"] or
                                     time.monotonic()-last>=recovery["checkpoint_interval_seconds"]):
-            if ledger.sql.total_changes!=committed_changes:
-                persist()
-                committed_changes=ledger.sql.total_changes
+            # Duplicate-only batches still advance durable processing progress.
+            persist()
             since_save=0
             last=time.monotonic()
     with atomic_record(ledger):

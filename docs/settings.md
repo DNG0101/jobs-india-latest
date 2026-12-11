@@ -33,7 +33,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `query_parameters` | `{}` | Editable | Public query key/value string map appended to the request. |
 | `request_body` | `null` | Editable | JSON object or array for POST, or null. |
 | `authentication_secret_name` | `null` | Editable | Repository Actions secret containing a bearer token. Use null for anonymous access or a name matching SOURCE_[A-Z0-9_]+. |
-| `adapter` | `"remotive"` | Editable | Use generic for your own mapping or remotive for the supplied feed and search filters. |
+| `adapter` | `"remotive"` | Editable | Use generic for your mapping, remotive for the public feed, or direct_jobs for an authorized search response. See [the response contract](extraction.md#direct-job-responses). |
 | `search_url` | `India skills search (see config.json)` | Editable | Remotive browser search URL with location, lang, skills and skillsOperator query options. The adapter applies supported filters locally. |
 | `attribution` | `"Source: Remotive"` | Editable | Public source credit shown on the site. |
 
@@ -49,7 +49,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `required_fields` | `["title","company"]` | Editable | List of mandatory public column names. Missing required data makes a row invalid. |
 | `missing_value` | `"N/A"` | Editable | Display placeholder for an absent optional value. Use a string or null. |
 | `skip_invalid_records` | `true` | Editable | Allow a malformed record to be skipped while valid rows continue. |
-| `discovered_on` | `2` | Editable | Saved Remotive discovery window in calendar days. Two includes today and yesterday. Separate from the 48-hour first-scrape lifetime. |
+| `discovered_on` | `2` | Editable | Saved and direct_jobs discovery window in calendar days. Two includes today and yesterday. Separate from the 48-hour first-scrape lifetime. |
 | `previous_clear` | `false` | Editable | True reconciles a complete valid nonempty batch against its previous active set. False appends unique new rows. Identity history survives both modes. |
 
 ## deduplication
@@ -201,7 +201,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `recover_from_last_checkpoint` | `true` | Fixed | Restore the last consistent durable checkpoint. |
 | `independent_publication_recovery` | `true` | Fixed | Allow offline publication recovery. |
 | `internal_operation_max_retries` | `3` | Fixed | Bounded retry count for eligible internal operations. |
-| `publication_max_retries` | `3` | Editable | Maximum automatic publication retries per content digest, up to five. |
+| `publication_max_retries` | `3` | Editable | Ordinary retries per content digest, up to five. One final delayed recovery probe follows. |
 | `retry_backoff_seconds` | `5` | Editable | Base delay in seconds for retryable operations, up to 30. |
 | `exponential_backoff` | `true` | Fixed | Increase delay on subsequent retry attempts. |
 | `retry_jitter` | `true` | Fixed | Vary delay slightly to spread retry timing. |

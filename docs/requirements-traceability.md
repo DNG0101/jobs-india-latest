@@ -61,4 +61,6 @@ Paths below are relative to the repository root. In the test column, bare test m
 | 55. Source, documentation, verification and limitations | README.md, docs/, config.json, frontend/, src/, tests/, .github/workflows/ | tests/run_suite.py, tests/performance.py and the hosted verify job |
 | 56. Prevent, validate, isolate, preserve, recover and publish | src/main.py, src/batches.py, src/checkpoint.py, src/recovery.py, src/publisher.py | preventive, partial_ingestion, runner_loss, offline_recovery and december_lifecycle |
 
+Additional regression coverage in `tests/integration/test_audit_regressions.py` exercises visibility on source switches and replacement, alternate IDs and conflicts, historical counter loss, version 1 migration, duplicate-only checkpoints, delayed recovery and direct-link extraction.
+
 Service billing, platform outages and permanent deletion from Git history cannot be established by an offline test. Hosted runs exercise GitHub's runner. Fault-injection tests use a local deployment destination so a deliberate deployment failure cannot replace the production site.

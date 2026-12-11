@@ -44,7 +44,10 @@ def decide(c, s, mode, now, run):
     url = c["source"]["api_url"]
     s["next_eligible"] = max(due,s["open_until"],s.get("source_retry_at",0),provider_deadline(s,url))
     if s["pending_publication"] and c["publishing"]["enabled"]:
-        return False
+        # Prioritize the original deployment, regular retries and one delayed
+        # probe. After that, allow new data to advance the snapshot.
+        if s["publication_failures"]<=c["recovery"]["publication_max_retries"]+1:
+            return False
     if mode not in ("normal","immediate") or s["last_run"]==run or now<max(s["open_until"],s.get("source_retry_at",0)):
         return False
     if (mode=="normal" and now<due) or not allow_request(s,c["source"]["api_url"],now):
@@ -85,15 +88,23 @@ def site_digest():
     return h.hexdigest()
 
 
+def probe_at(c,s):
+    return s["publication_after"]+max(3600,c["scraping"]["interval_minutes"]*60)
+
+
 def publication(c,s,mode,now):
     digest=site_digest()
     if digest!=s["pending_digest"]:
         s.update(pending_digest=digest,publication_failures=0,publication_after=0)
     s["pending_publication"]=digest!=s["published_digest"]
     manual = mode=="publication" or (mode=="recovery" and os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch")
-    retries_left = s["publication_failures"] <= c["recovery"]["publication_max_retries"]
-    return c["publishing"]["enabled"] and s["pending_publication"] and (manual or
-        (retries_left and now>=s["publication_after"]))
+    limit=c["recovery"]["publication_max_retries"]
+    failures=s["publication_failures"]
+    due=s["publication_after"]
+    if failures==limit+1:
+        due=probe_at(c,s)
+    automatic=failures<=limit+1 and now>=due
+    return c["publishing"]["enabled"] and s["pending_publication"] and (manual or automatic)
 
 
 

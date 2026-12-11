@@ -86,7 +86,8 @@ class GlobalLifecycle(unittest.TestCase):
         self.db.finish_batch("live","old",set(),True,True)
         self.put("C","https://example.org/c",at=before+10)
         self.put("D","https://example.org/d",at=before+10)
-        d,=self.db.rows("live")
+        c,d=self.db.rows("live")
+        self.assertEqual((c["serial"],c["first_seen"],c["expires"]),(1,before+1,before+1+TTL))
         self.assertEqual(d["serial"],2)
 
     def test_fingerprint_alone_remains_a_tombstone(self):

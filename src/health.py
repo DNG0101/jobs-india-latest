@@ -56,7 +56,7 @@ def check(post):
     uri=(directory/"ledger.sqlite3").resolve().as_uri()+"?mode=ro"
     with closing(sqlite3.connect(uri,uri=True)) as db:
         checkpoint.verify(db)
-        counts=dict(db.execute("SELECT date,count(*) FROM active GROUP BY date"))
+        counts=dict(db.execute("SELECT date,count(*) FROM published_rows GROUP BY date"))
     if os.getenv("STAGE")=="success":
         index=json.loads(Path("dist/data/dates.json").read_bytes())
         if counts!=index["counts"] or scheduler.site_digest()!=state["pending_digest"]:

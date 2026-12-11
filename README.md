@@ -60,6 +60,8 @@ For a second example, suppose a generic endpoint returns `{"prices":{"Hyderabad"
 
 [Extraction examples](docs/extraction.md) · [Every config setting](docs/settings.md) · [Operating rules and limits](docs/configuration.md)
 
+For an authorized endpoint returning search hits with employer links, use the [direct job mapping](docs/extraction.md#direct-job-responses). The supplied public feed publishes Remotive listing links. The footer identifies the active source.
+
 ## 3. Validate, enable and run
 
 1. Commit the configured file with scraping paused. Open **Actions → Jobs scraper timer → Run workflow → main**, choose **validate**, and run. This checks configuration offline. The first eligible request checks the real response structure.

@@ -94,8 +94,13 @@ def validate(c):
         json.dumps(s["request_body"],allow_nan=False)
     except (ValueError,RecursionError):
         raise ConfigurationValidationError.issue("source.request_body: expected finite JSON values") from None
-    if s["adapter"] not in {"generic","remotive"} or not s["source_id"]:
+    if s["adapter"] not in {"generic","remotive","direct_jobs"} or not s["source_id"]:
         raise ConfigurationValidationError.issue("Invalid adapter or source ID")
+    if s["adapter"]=="direct_jobs":
+        if e["records_path"]!="result.results.*.hits" or e["record_structure"] not in ("auto","array"):
+            raise ConfigurationValidationError.issue("direct_jobs requires result.results.*.hits and array records")
+        if e["fields"].get("discovered_on")!="discovered_on" or e["fields"].get("url")!="url":
+            raise ConfigurationValidationError.issue("direct_jobs requires public discovered_on and url columns")
     if s["adapter"]=="remotive" and s["api_url"]:
         search_settings(s["search_url"])
     if c["scraping"]["interval_minutes"] % 30:

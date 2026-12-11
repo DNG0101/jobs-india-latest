@@ -30,6 +30,33 @@ def replace_mode(blob):
     return value == "true"
 
 
+def direct_job(hit):
+    """Project an authorized search hit without visiting the application URL."""
+    if type(hit["is_blurred"]) is not bool:
+        raise ValueError()
+    if not hit["is_blurred"]:
+        return None
+    fields=hit["_formatted"]
+    job={key:fields[key] for key in
+         ("title","company_name","skills","seniority","job_type","locations","url")}
+    if not all(isinstance(job[k],str) and job[k].strip() for k in ("title","company_name")):
+        raise ValueError()
+    stamp=hit["discovered_on"]
+    datetime.strptime(stamp,"%Y-%m-%d %H:%M:%S")
+    job["discovered_on"]=stamp
+    job["_source_id"]=hit.get("id",fields.get("id"))
+    if job["_source_id"] is not None and type(job["_source_id"]) not in (str,int):
+        raise ValueError()
+    url=canonical_url(job["url"])
+    if not url or any(ord(ch)<=32 or ch=="\\" for ch in url):
+        raise ValueError()
+    public_fields(job)
+    if "remotive.com" in url.lower():
+        return None
+    job["url"]=url
+    return job
+
+
 def matching_jobs(payload, faults=None):
     faults=faults or RecordFaults("saved")
     ordinal=0
@@ -42,30 +69,11 @@ def matching_jobs(payload, faults=None):
         for hit in result["hits"]:
             ordinal+=1
             try:
-                if type(hit["is_blurred"]) is not bool:
-                    raise ValueError()
-                if not hit["is_blurred"]:
-                    continue
-                fields=hit["_formatted"]
-                job={key:fields[key] for key in
-                     ("title","company_name","skills","seniority","job_type","locations","url")}
-                if not all(isinstance(job[k],str) and job[k].strip() for k in ("title","company_name")):
-                    raise ValueError()
-                stamp=hit["discovered_on"]
-                datetime.strptime(stamp,"%Y-%m-%d %H:%M:%S")
-                job["discovered_on"]=stamp
-                job["_source_id"]=hit.get("id",fields.get("id"))
-                if job["_source_id"] is not None and type(job["_source_id"]) not in (str,int):
-                    raise ValueError()
-                url=canonical_url(job["url"])
-                if not url:
-                    raise ValueError()
-                public_fields(job)
+                job=direct_job(hit)
             except (TypeError,KeyError,ValueError):
                 faults.reject(ordinal,"invalid saved job fields, discovery date, ID or URL")
                 continue
-            if "remotive.com" not in url.lower():
-                job["url"]=url
+            if job is not None:
                 yield job
 
 

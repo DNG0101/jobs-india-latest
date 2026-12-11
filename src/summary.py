@@ -64,7 +64,7 @@ def report():
         state=scheduler_state(json.loads((directory/"scheduler.json").read_bytes()))
         uri=(directory/"ledger.sqlite3").resolve().as_uri()+"?mode=ro"
         with closing(sqlite3.connect(uri,uri=True)) as db:
-            active,today=db.execute("SELECT count(*),count(*) FILTER (WHERE date=?) FROM active WHERE expires_at>?",
+            active,today=db.execute("SELECT count(*),count(*) FILTER (WHERE date=?) FROM published_rows WHERE expires_at>?",
                                     (datetime.fromtimestamp(end,IST).date().isoformat(),int(end))).fetchone()
     execution=env["GITHUB_RUN_ID"]+"."+env["GITHUB_RUN_ATTEMPT"]
     progress=state.get("ingestion_progress",{}).get("live",{})

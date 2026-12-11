@@ -39,7 +39,8 @@ def canonical_url(value):
 
 
 def evidence(namespace, identifiers, fields, fingerprint_fields):
-    strong=url=legacy=None
+    strong={}
+    url=legacy=None
     for name,value in identifiers:
         if type(value) not in (str,int) or not str(value).strip():
             continue
@@ -48,8 +49,8 @@ def evidence(namespace, identifiers, fields, fingerprint_fields):
             if canonical:
                 url=digest(["url",canonical])
                 legacy=digest([value])
-        elif strong is None:
-            strong=digest(["source-id",namespace,name,str(value).strip()])
+        else:
+            strong[digest([namespace,name])]=digest(["source-id",namespace,name,str(value).strip()])
     values=[]
     for name in fingerprint_fields:
         val=fields.get(name)
@@ -60,4 +61,4 @@ def evidence(namespace, identifiers, fields, fingerprint_fields):
     fp=digest(["fields",sorted(values)]) if len(values)>=2 else None
     if not (strong or url or fp):
         raise RecordValidationError.issue("insufficient stable identity evidence")
-    return [strong,url,fp,legacy]
+    return [strong or None,url,fp,legacy]

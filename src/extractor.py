@@ -7,6 +7,7 @@ import json
 
 from .json_input import parts, visit_records
 from .remotive import collect, search_settings
+from .saved_jobs import direct_job
 
 
 def digest(value):
@@ -80,7 +81,12 @@ def project_response(file, c, batch, faults=None):
         ordinal+=1
         try:
             row=raw
-            if filters is not None:
+            if c["source"]["adapter"]=="direct_jobs":
+                row=direct_job(raw)
+                if row is None:
+                    return
+                row["id"]=row.pop("_source_id")
+            elif filters is not None:
                 matches=collect({"jobs":[raw]},*filters)
                 if not matches:
                     return
@@ -102,6 +108,8 @@ def project_response(file, c, batch, faults=None):
                 if value in (None,"",[],{}) or isinstance(value,str) and not value.strip():
                     raise RecordValidationError.issue(f"missing field mapped by extraction.required_fields[{index}]")
             namespace=[c["source"]["source_id"],urlsplit(c["source"]["api_url"]).hostname]
+            if c["source"]["adapter"]=="direct_jobs" and urlsplit(c["source"]["api_url"]).hostname=="remotive.com":
+                namespace=["saved-jobs","remotive.com"]
             identifiers=[(key,get(e["identity_fields"][key])) for key in d["identifier_priority"] if key!="fingerprint"]
             ident=evidence(namespace,identifiers,fields,d["fingerprint_fields"])
             projected={k:e["missing_value"] if v is None or v=="" else v for k,v in fields.items()}

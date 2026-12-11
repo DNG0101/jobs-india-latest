@@ -58,7 +58,8 @@ def git(*args):
 
 
 def verify(db):
-    if db.execute("PRAGMA user_version").fetchone() != (1,):
+    version=db.execute("PRAGMA user_version").fetchone()[0]
+    if version not in (1,2):
         raise StateCorruptionError("Unsupported ledger version")
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
         raise StateCorruptionError("Inconsistent ledger")
@@ -74,6 +75,13 @@ def verify(db):
         ("identity has no lookup key", "SELECT 1 FROM identities i WHERE strong IS NULL AND NOT EXISTS (SELECT 1 FROM aliases a WHERE a.uid=i.uid)"),
         ("invalid strong identity hash", "SELECT 1 FROM identities WHERE strong IS NOT NULL AND (length(strong)!=64 OR strong GLOB '*[^0-9a-f]*')"),
     ]
+    if version==2:
+        checks.extend([
+            ("missing or changed historical counter", "SELECT date,last FROM serial_guard EXCEPT SELECT date,last FROM counters"),
+            ("counter missing its independent guard", "SELECT date,last FROM counters EXCEPT SELECT date,last FROM serial_guard"),
+            ("conflicting source identifier", "SELECT 1 FROM source_ids s JOIN identities i ON i.strong=s.hash WHERE s.uid!=i.uid"),
+            ("invalid source identifier", "SELECT 1 FROM source_ids WHERE length(hash)!=64 OR length(kind)!=64 OR hash GLOB '*[^0-9a-f]*' OR kind GLOB '*[^0-9a-f]*'"),
+        ])
     for issue,query in checks:
         if db.execute(query+" LIMIT 1").fetchone():
             raise StateCorruptionError.issue(issue)

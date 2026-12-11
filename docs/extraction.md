@@ -47,3 +47,29 @@ The collector traverses array elements and object members in the order they occu
 On an empty day, A, B, C, D, E gives serials 1–5 to E, D, C, B, A. If a subsequent response is F, B, G, G, serial 6 goes to G and serial 7 to F. The duplicate B keeps serial 4. Existing records keep their serial, scrape date and original expiry.
 
 The source response is limited to 64 MiB and the projected reverse spool to 128 MiB. The parser validates the complete document before ingestion and materializes one selected record at a time. Each individual record and the bounded checkpoint must fit the runner's memory budget. Spooling requires no additional source requests or external storage.
+
+## Direct job responses
+
+The default public Remotive adapter retains attribution and the listing links supplied by its public API. To process an authorized JSON feed that already provides direct employer URLs, pause scraping, set the documented HTTPS endpoint, method, body, attribution and stable source ID in the existing source section, then merge these settings into config.json. Retain the remaining settings. GET requires a null body. For POST use the provider's documented query payload and any required Actions secret.
+
+```json
+{
+  "source": {"adapter":"direct_jobs"},
+  "extraction": {
+    "records_path":"result.results.*.hits",
+    "record_structure":"array",
+    "fields":{
+      "title":"title","company":"company_name","location":"locations","skills":"skills",
+      "seniority":"seniority","job_type":"job_type","discovered_on":"discovered_on","url":"url"
+    },
+    "identity_fields":{"job_id":"id","application_url":"url"},
+    "required_fields":["title","company","url"],
+    "discovered_on":2
+  },
+  "deduplication":{"identifier_priority":["job_id","application_url","fingerprint"],"fingerprint_fields":["title","company","location"]}
+}
+```
+
+The adapter reads the hits in a single complete response. Each eligible hit has a boolean is_blurred value of true, a discovered_on timestamp formatted as YYYY-MM-DD HH:MM:SS, and public fields in _formatted including the direct URL. The adapter extracts supplied fields and skips missing or invalid required data. The browser uses the discovery calendar day for visibility. The ledger still assigns expiry from first collection. An ID can be at the hit level or in _formatted. The adapter does not visit job links.
+
+Use **Jobs scraper timer → validate** before enabling collection. The browser search URL alone supplies neither a POST body nor permission to redistribute job details. Keep the public adapter when only the public API is available. [Remotive public API and attribution requirements](https://remotive.com/remote-jobs/api)
