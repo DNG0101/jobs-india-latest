@@ -18,7 +18,7 @@ class Results(unittest.TextTestResult):
 
 if __name__=="__main__":
     suite=unittest.defaultTestLoader.discover(str(ROOT/"tests"))
-    result=unittest.TextTestRunner(verbosity=2,resultclass=Results).run(suite)
+    result=unittest.TextTestRunner(verbosity=2,buffer=True,resultclass=Results).run(suite)
     failures=len(result.failures)+len(result.errors)+len(result.unexpectedSuccesses)
     message=(f"Python tests executed {result.testsRun} · Passed {result.successes} · "
              f"Failed or errored {failures} · Skipped {len(result.skipped)}")

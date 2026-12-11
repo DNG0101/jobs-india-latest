@@ -99,4 +99,4 @@ The **main** branch holds code and configuration. **scraper-state** holds the SQ
 
 The workflows use standard public Linux runners, short-lived artifacts and repository storage. Operating caps include 16 MiB for the ledger, 8 MiB for the site archive, 96 MiB for outstanding artifacts and 512 MiB for repository size. The registry and Git history grow. Check resource-limit errors before rerunning. Account-wide usage and GitHub service limits still apply. [Repository budgets](docs/configuration.md) · [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) · [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
-[Architecture](docs/architecture.md) · [Identity and retention](docs/identity-retention.md) · [Security](docs/security.md) · [Test coverage](docs/requirements-traceability.md)
+[Architecture](docs/architecture.md) · [Identity and retention](docs/identity-retention.md) · [Security](docs/security.md) · [Test coverage](docs/requirements-traceability.md) · [Release evidence and limitations](docs/verification.md)
