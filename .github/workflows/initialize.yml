@@ -1,0 +1,54 @@
+name: Initialize empty state
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type NEW to create the first checkpoint for a new installation
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+  queue: max
+jobs:
+  initialize:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Verify new installation and create an empty checkpoint
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = NEW || { echo 'Enter NEW for a fresh installation.'; exit 1; }
+          python3.12 -c 'from src.config import load_config; import sys; sys.exit("Pause scraping before setup") if load_config()["scraping"]["enabled"] else None'
+          ref=refs/heads/scraper-state
+          existing=$(git ls-remote --refs origin "$ref")
+          test -z "$existing" || { echo 'State branch exists. Use recovery for existing installations.'; exit 1; }
+          seed=$(mktemp -d)
+          cd "$seed"
+          PYTHONPATH="$GITHUB_WORKSPACE" python3.12 - <<'PY'
+          from pathlib import Path
+          from src import scheduler
+          from src.checkpoint import validate_metadata, verify
+          from src.ledger import Ledger
+          from src.state import write_json
+          ledger = Ledger()
+          ledger.save()
+          verify(ledger.sql)
+          ledger.sql.close()
+          write_json(scheduler.PATH, scheduler.load())
+          validate_metadata(Path("data"))
+          PY
+          export GIT_INDEX_FILE="$seed/index"
+          export GIT_DIR="$GITHUB_WORKSPACE/.git" GIT_WORK_TREE="$seed"
+          git add -f -- data/ledger.sqlite3 data/state.json data/scheduler.json
+          tree=$(git write-tree)
+          commit=$(git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit-tree "$tree" -m 'Initialize empty scraper checkpoint')
+          git push --force-with-lease="$ref:" origin "$commit:$ref"
+          test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$commit"
+          echo 'Empty scraper-state checkpoint confirmed.' >> "$GITHUB_STEP_SUMMARY"

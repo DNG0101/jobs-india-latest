@@ -1,31 +1,102 @@
 # Latest Job Updates
 
-[Open the published site](https://dng0101.github.io/jobs-india-latest/). Select a dataset and scrape date, enter an inclusive serial range, then select **Copy range**.
+GitHub Actions collects one JSON response per eligible run. GitHub Pages shows the accepted records by their first scrape date in India. Your computer can be switched off. [Open the jobs dashboard](https://dng0101.github.io/jobs-india-latest/)
 
-## Operate from GitHub
+**Already using DNG0101/jobs-india-latest?** Open **Actions → Jobs scraper timer → Run workflow**, select **main**, choose **normal**, and click **Run workflow**. This checks whether collection is due and publishes changes in the same run. You do not need a second workflow. The supplied configuration currently points to the public Remotive feed and uses a 180-minute interval. Look at the current switch before running. [Open config.json](config.json)
 
-1. Open [config.json](config.json). The existing public Remotive API, field mapping and India search are supplied. Scraping starts disabled. To activate this source, change only `scraping.enabled` to `true` and commit on main.
-2. Set `scraping.interval_minutes` to any positive multiple of 30. The default is 180 minutes. Remotive's rolling four-attempt/24-hour allowance takes precedence.
-3. Open **Actions → Jobs scraper timer → Run workflow** to select a manual mode. The default checks normal eligibility. Publication and expiry cleanup continue while source collection is paused.
-4. For a new source, edit the source and extraction sections, identity and fingerprint fields, and application labels in config.json. The generic adapter accepts nested arrays and map paths. A blank endpoint is valid with scraping disabled.
-5. The supplied search response in website/search-response.json remains a data input for the saved employer-link view. Its discovery window and replace/append mode are now extraction.discovered_on and extraction.previous_clear.
+## 1. Set up a new public repository
 
-When scraping is paused, a newly committed saved response waits for the next eligible collection. Valid checkpointed jobs keep their serials and original expiry. Cleanup, date indexing, pending deployment recovery and browser expiry filtering continue.
+1. On the source repository select **Fork → Create a new fork**, choose a public destination and select **Copy the main branch only**. Use the default branch name **main**. This gives you the application without inheriting another installation's job history.
+2. Alternatively, select **+ → New repository**, choose **Public**, create a README to initialize **main**, then open **Settings → Actions → General** and temporarily disable Actions during upload. Download the application's **Code → Download ZIP**, extract it in your file manager, then use **Add file → Upload files** to upload the contents of the extracted folder directly to the repository root. Include the hidden **.github/workflows/** folder. For a missing workflow, use **Add file → Create new file**, enter its full path, paste the original file and commit. Confirm **config.json**, **src/**, **frontend/**, **tests/** and all five workflow files are present. If GitHub limits a single upload, upload in groups preserving the directory structure.
+3. Before enabling Actions in the copy, open **config.json → Edit this file** (pencil), change **scraping.enabled** to the JSON boolean **false** and select **Commit changes** on **main**. An unconfigured installation may also use an empty **source.api_url**. Each later edit uses the same pencil and commit steps.
+4. Under **Settings → Actions → General**, enable Actions and permit the GitHub-owned actions used by the workflows. On a fork, open **Actions** and enable workflows if prompted. The workflow requests contents write for checkpoints, Actions read for artifact inventory, Pages write and identity-token write for deployment. Allow those operations under your organization's policies and permit the workflow to create and update **scraper-state**. Tests use contents read. No personal access token is needed.
+5. Open **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. The repository already supplies its deployment workflow. Under **Settings → Environments → github-pages**, allow deployment from **main**. Required reviewers there will pause automatic deployment for approval.
+6. Open **Actions → Test JSON platform → Run workflow → main → Run workflow**. Open the resulting run and check the **verify** job, including its test totals. These tests use controlled data.
+7. **New installation only:** open **Actions → Initialize empty state → Run workflow**, select **main**, type **NEW**, then run it. Wait for green. Under **Code → branch selector → scraper-state → data**, verify the ledger, manifest and scheduler exist. If an existing installation loses its branch, restore its known-good checkpoint. Starting over would lose duplicate history.
 
-Each eligible collection reads one source response. If it contains 30 rows and reports a total of 7,950, only those 30 rows can be processed by that run. Filtering, duplicates and expiry determine how many appear.
+## 2. Configure your source
 
-The processor assigns each new identity a daily serial and expires it 48 hours after first collection. The displayed URL is clickable. Date selection and range copying run entirely in the browser. Site inputs are limited to approved frontend files and public JSON. Use only data and endpoints suitable for public redistribution.
+On **main**, edit [config.json](config.json). Keep scraping paused while changing mappings. Only publish information the provider permits you to redistribute.
 
-## Storage and costs
+| Setting | What to enter |
+| --- | --- |
+| source.adapter and source.api_url | Use **generic** and the HTTPS endpoint that returns JSON for your dataset. For the supplied **remotive** adapter, the API URL fetches the public feed and **source.search_url** describes the location and skills filter. |
+| source.method, headers, query_parameters, request_body | Select GET with a null body, or POST with the provider's documented JSON body. Put only public negotiation headers and public parameters here. |
+| extraction.records_path and record_structure | For a response shaped like the example below, use **data.jobs** and **array**. A root array uses an empty path. |
+| extraction.fields | Map each public column name to its source path. The order of this object sets the copy order. Include the application URL when the source provides it. |
+| extraction.identity_fields and deduplication | Map a reliable source ID and, when available, the URL. Include those names in **identifier_priority**, ending with **fingerprint**. Choose at least two distinct stable mapped fields for **fingerprint_fields**. |
+| scraping.interval_minutes | Enter a positive multiple of 30. For instance, **60** means hourly eligibility and **360** means every six hours. |
+| source.authentication_secret_name | Leave **null** for the supplied public feed. For a supported bearer-token source, open **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Name it, for example, **SOURCE_FEED_TOKEN**, paste the token as its value, and enter only the secret name in config.json. |
 
-Standard public Ubuntu runners and Pages operate without a paid service or payment method. Repository budgets cap the checkpoint at 16 MiB, the Pages tar at 8 MiB and outstanding artifacts at 96 MiB. Pages artifacts expire after one day. Live source response spools are temporary and never archived. Source input is capped at 64 MiB. Account-wide storage and public traffic remain outside repository control. No paid fallback or keep-alive activity is configured.
+For example, an authorized jobs endpoint might return this response.
 
-[Configuration, modes and precedence](docs/configuration.md) · [Architecture](docs/architecture.md) · [Troubleshooting](docs/troubleshooting.md) · [Recovery](docs/recovery.md) · [Security](docs/security.md) · [Verification](docs/requirements-traceability.md)
+```json
+{"data":{"jobs":[{"id":"J101","title":"Java Developer","company":{"name":"Example Company"},"location":"Hyderabad","application_url":"https://example.org/jobs/J101"}]}}
+```
 
-[JSON extraction examples and serial order](docs/extraction.md)
+For this response use the following **edits inside the existing sections**. Keep their other settings. The endpoint below is an illustrative address to replace with your provider's JSON endpoint.
 
-Both datasets now use one SQLite identity registry and one serial sequence per India calendar date. See [Identity and retention](docs/identity-retention.md) for matching priorities, migration of existing numbers and what expires.
+```json
+{
+  "source": {"adapter":"generic","source_id":"example_jobs","api_url":"https://example.org/api/jobs","method":"GET","request_body":null,"attribution":"Example Company"},
+  "extraction": {
+    "records_path":"data.jobs","record_structure":"array",
+    "fields":{"job_title":"title","company":"company.name","location":"location","job_url":"application_url"},
+    "identity_fields":{"job_id":"id","application_url":"application_url"},
+    "required_fields":["job_title","company"]
+  },
+  "deduplication":{"identifier_priority":["job_id","application_url","fingerprint"],"fingerprint_fields":["job_title","company","location"]}
+}
+```
 
-The dashboard opens on today in India, including when the selected dataset is empty. Use the dated count buttons to browse earlier records. [Public snapshots and dashboard](docs/public-dashboard.md)
+For a second example, suppose a generic endpoint returns `{"prices":{"Hyderabad":8200,"Warangal":8150}}`. Choose a distinct **source_id** for the price feed and change the following settings. The district comes from the key. This example treats each district as a single identity. For daily observations, choose a source with a stable district-and-date identifier.
 
-Runtime checkpoints live on the scraper-state branch. Keep application and configuration changes on main. A confirmed checkpoint contains the ledger and scheduler together. See [recovery](docs/recovery.md).
+```json
+{
+  "extraction":{"records_path":"prices","record_structure":"map","fields":{"district":"$key","price":"$value"},"identity_fields":{"district_id":"$key"},"required_fields":["district","price"]},
+  "deduplication":{"identifier_priority":["district_id","fingerprint"],"fingerprint_fields":["district","price"]}
+}
+```
+
+[Extraction examples](docs/extraction.md) · [Every config setting](docs/settings.md) · [Operating rules and limits](docs/configuration.md)
+
+## 3. Validate, enable and run
+
+1. Commit the configured file with scraping paused. Open **Actions → Jobs scraper timer → Run workflow → main**, choose **validate**, and run. This checks configuration offline. The first eligible request checks the real response structure.
+2. Set **scraping.enabled** to **true** and commit. The config change triggers a normal timer run. Open **Actions** and inspect that run before requesting another.
+3. To start manually, open **Jobs scraper timer → Run workflow** on **main**. Choose **normal** to follow the interval or **immediate** to request collection before the interval elapses. Immediate still respects source limits, cooldowns and pending publication.
+4. Open the run's **Summary** and its **heartbeat / publish** job. Compare **source API requests**, **total source records**, **invalid**, **duplicates**, **new accepted**, and the separate **publication status**. A successful scrape can add zero jobs. A completed Pages deployment makes changes visible at **Settings → Pages → Visit site**, normally `https://USERNAME.github.io/REPOSITORY/`.
+
+## 4. Check what visitors see
+
+| Check | How to verify it |
+| --- | --- |
+| Today's page | Open or refresh the root Pages URL. Today's date in Asia/Kolkata is selected even with zero records. If another date shows **(5)**, click it to see those five. The selected-day count and the all-dates count can differ. |
+| Date pagination and serials | Choose a date button. Only that date's rows appear. New identities receive serials in reverse response order and later arrivals continue the sequence for that day. The daily sequence is shared across datasets, so a single view can have gaps. |
+| Counts | Compare the date button with the available rows on that date. If only serials 6 and 7 remain, the count is **2**. |
+| Copy | Enter two inclusive positive whole serial numbers for the selected date. Check the selected count, click **Copy**, then paste into a text box. A row from the example above on a fresh day reads `1.job_title:Java Developer,company:Example Company,location:Hyderabad,job_url:https://example.org/jobs/J101`. An expired serial in the range is skipped. |
+| Duplicates | Compare two eligible runs whose responses include the same stable ID. Check the duplicate count and verify the original date, serial and expiry are preserved. The automated suite also exercises replay with mocked data. |
+| Individual expiry | With the scrape-time column visible, compare the row's first scrape time with the same time 48 hours later. The open dashboard hides it at expiry. The backend removes it at cleanup. The last expiry on a historical date removes that button. Today's button stays visible. |
+
+**Which jobs appear?** The live dataset reads one public API response. A reported total of 7,950 with 30 rows in that response gives the collector at most those 30 candidates. The saved Remotive dataset uses the supplied **website/search-response.json** for employer links and applies its discovery window. Its URLs must be present in the supplied data. A saved response is input for eligible processing. Republishing a checkpoint does not import a new response. [Saved and live dataset details](docs/public-dashboard.md)
+
+## 5. Make changes and recover from failures
+
+| What you want | GitHub steps |
+| --- | --- |
+| Change frequency | Edit **scraping.interval_minutes** on **main** and commit. The next eligibility check uses the new interval and the last attempted scrape. |
+| Pause source requests | Set **scraping.enabled** to **false** and commit. Keep Actions enabled for cleanup, pending publication and recovery. |
+| Recover committed data | **Actions → Recover jobs from checkpoint → Run workflow → main → Run workflow**. Recovery validates the last durable checkpoint and rebuilds its public data offline. |
+| Retry a Pages publication | **Actions → Publish jobs to Pages → Run workflow → main → Run workflow**. This deploys from the checkpoint. Check the deployment acknowledgement in the run summary. |
+| Investigate a red run | Open **Actions → failed run → failed job**, expand the first red step and read its error code and summary. For config failures, correct the named field. For 401/403, check credentials and source authorization. For 429, wait for the indicated retry time. For Pages permission errors, revisit setup steps 4–5. For state corruption, keep the registry and restore the complete verified checkpoint. [Troubleshooting](docs/troubleshooting.md) · [Recovery instructions](docs/recovery.md) |
+| Understand zero new rows | Check the dataset, selected IST date, request count and admission result, source filters, discovery window, duplicates and expiry. A skipped run may still publish cleanup. A failed transfer has no new rows to publish. |
+
+## GitHub scheduling, storage and cost
+
+The timer wakes at minutes 07 and 37 UTC each hour. GitHub schedules are best effort and can be delayed or dropped. Public repositories can have schedules disabled after 60 days without repository activity. Check the workflow page for **Enable workflow**. The Remotive client allows up to four attempts per rolling 24 hours even if the configured interval is shorter. A missed heartbeat never creates a backlog of source requests. [GitHub scheduled events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+
+The **main** branch holds code and configuration. **scraper-state** holds the SQLite ledger, permanent identity hashes and scheduler in Git. Both branches of a public repository are public. Only frontend files and approved public data go into the Pages artifact. Expiry removes active data while prior commits, downloaded files and cached copies can remain. Losing a runner can lose work after the last confirmed remote checkpoint.
+
+The workflows use standard public Linux runners, short-lived artifacts and repository storage. Operating caps include 16 MiB for the ledger, 8 MiB for the site archive, 96 MiB for outstanding artifacts and 512 MiB for repository size. The registry and Git history grow. Check resource-limit errors before rerunning. Account-wide usage and GitHub service limits still apply. [Repository budgets](docs/configuration.md) · [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) · [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+
+[Architecture](docs/architecture.md) · [Identity and retention](docs/identity-retention.md) · [Security](docs/security.md) · [Test coverage](docs/requirements-traceability.md)

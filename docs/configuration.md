@@ -1,6 +1,6 @@
 # Central configuration and scheduler
 
-Edit **config.json** at the repository root. The schema under src/ validates keys, types and permitted values; it is implementation code. The fixture under tests/ is synthetic test input. Only root config.json is read for current operation. Historical revisions of retired configuration files are consulted solely to reconstruct older saved batches.
+Edit **config.json** at the repository root. See the [field-by-field reference](settings.md) for every supplied value and its meaning. The schema under src/ validates keys, types and permitted values; it is implementation code. The fixture under tests/ is synthetic test input. Only root config.json is read for current operation. Historical revisions of retired configuration files are consulted solely to reconstruct older saved batches.
 
 **Precedence.** Validation runs before state changes. Public-runner and repository budgets, one verified HTTPS request, source limits, duplicate prevention, daily serial preservation and 48-hour expiry take precedence. The scraping and publication switches are independent. Recovery of a pending enabled publication precedes a new fetch. An immediate run can bypass the interval; it still obeys enablement, source limits, circuit cooldown and run-ID replay prevention. Config and display dates use the application timezone. Durable scheduling uses Unix time.
 
@@ -52,4 +52,4 @@ The [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-
 
 Anonymous GET sources with compatible quoted hexadecimal ETags can return 304. Validators are scoped to source and processing settings. A 304 consumes one request, preserves existing timestamps and still permits cleanup. Authenticated requests and POSTs use ordinary responses. The source spool is closed after extraction. The existing manually supplied saved dataset is separate.
 
-Run `PYTHONPATH=. python tests/performance.py` from the repository root. The benchmark measures reverse iteration, transaction batches and duplicate replay against in-memory SQLite. It excludes downloads, Git, Pages and browser costs.
+Open **Actions → Test JSON platform → Run workflow** to run the benchmark from GitHub. The benchmark measures reverse iteration, transaction batches and duplicate replay against in-memory SQLite. It excludes downloads, Git, Pages and browser costs.
