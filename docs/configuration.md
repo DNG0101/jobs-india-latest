@@ -2,14 +2,14 @@
 
 Edit **config.json** at the repository root. See the [field-by-field reference](settings.md) for every supplied value and its meaning. The schema under src/ validates keys, types and permitted values; it is implementation code. The fixture under tests/ is synthetic test input. Only root config.json is read for current operation. Historical revisions of retired configuration files are consulted solely to reconstruct older saved batches.
 
-**Precedence.** Validation runs before state changes. Public-runner and repository budgets, one verified HTTPS request, source limits, duplicate prevention, daily serial preservation and 48-hour expiry take precedence. The scraping and publication switches are independent. Recovery of a pending enabled publication precedes a new fetch. An immediate run can bypass the interval; it still obeys enablement, source limits, circuit cooldown and run-ID replay prevention. Config and display dates use the application timezone. Durable scheduling uses Unix time.
+**Precedence.** Validation runs before state changes. Public-runner and repository budgets, one verified HTTPS request, source limits, duplicate prevention, daily serial preservation and 48-hour expiry take precedence. The scraping and publication switches are independent. Recovery of a pending enabled publication precedes a new fetch. An immediate run ignores the configured interval. For the standard Remotive public GET feed it also ignores the local automatic four-attempt budget. It still obeys enablement, one-minute Remotive pacing, Retry-After, circuit cooldown and run-ID replay prevention. The latest four attempts, including manual runs, determine the next automatic eligibility. Config and display dates use the application timezone. Durable scheduling uses Unix time.
 
 **Frequency.** GitHub wakes the default branch at minutes 07 and 37 UTC every hour. Set interval_minutes to 30, 60, 120, 180, 240, 360, 720, 1440 or another positive multiple of 30. Eligibility is measured from the last attempt, including a failed attempt. Missed ticks result in at most one request. Changing the interval recalculates eligibility at the next check. GitHub may delay or drop scheduled jobs under load and disable schedules after repository inactivity. [GitHub schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
 | Manual mode | Effect |
 | --- | --- |
 | normal | Clean up, check interval, collect when eligible, deploy changes |
-| immediate | Request one controlled collection, subject to safety limits |
+| immediate | Request one collection now, independently of the automatic timetable |
 | cleanup | Expire records and publish changed public data |
 | publication | Rebuild and deploy changed or pending content if publishing is enabled |
 | recovery | Rebuild from checkpoints and retry pending publication |

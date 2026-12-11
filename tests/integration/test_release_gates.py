@@ -44,7 +44,7 @@ class ReleaseGates(unittest.TestCase):
                 self.assertEqual(project_response(source, cfg, batch), 0)
                 self.assertEqual([row[key] for _, row in batch], expected)
 
-    def test_rolling_quota_in_next_eligibility_and_manual_admission(self):
+    def test_rolling_quota_in_next_automatic_eligibility(self):
         cfg = load_config("tests/fixtures/remotive-config.json")
         cfg["scraping"].update(enabled=True, interval_minutes=30)
         cfg["source"]["api_url"] = "https://remotive.com/api/remote-jobs"
@@ -54,7 +54,7 @@ class ReleaseGates(unittest.TestCase):
             self.assertTrue(scheduler.decide(cfg, state, "normal", stamp, str(stamp)))
             scheduler.finish(cfg, state, True, stamp)
         self.assertEqual(state["next_eligible"], 86500)
-        self.assertFalse(scheduler.decide(cfg, state, "immediate", 86499, "early"))
+        self.assertFalse(scheduler.decide(cfg, state, "normal", 86499, "early"))
         self.assertEqual(state["next_eligible"], 86500)
         self.assertTrue(scheduler.decide(cfg, state, "normal", 86500, "due"))
 

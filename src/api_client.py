@@ -32,24 +32,30 @@ def retry_at(header, now):
         return 0
 
 
-def provider_deadline(state, url):
+def provider_deadline(state, url, *, manual=False):
     """Earliest permitted attempt, independent of the configured interval."""
     if urlsplit(url).hostname not in {"www.remotive.com", "remotive.com"}:
         return 0
     attempts = state.get("remotive_attempts", [])
     if not attempts:
         return 0
+    # Four per day is guidance for automation. Every attempt, including
+    # an explicit public-feed refresh, must still respect short-term pacing.
+    if manual and url == "https://remotive.com/api/remote-jobs":
+        return attempts[-1] + 60
     daily = attempts[-4] + 86400 if len(attempts) >= 4 else 0
     return max(daily, attempts[-1] + 60)
 
 
-def allow_request(state, url, now):
-    if now < provider_deadline(state, url):
+def allow_request(state, url, now, *, manual=False):
+    if now < provider_deadline(state, url, manual=manual):
         return False
     if urlsplit(url).hostname in {"www.remotive.com", "remotive.com"}:
         attempts = state.setdefault("remotive_attempts", [])
         attempts[:] = [stamp for stamp in attempts if now - stamp < 86400]
         attempts.append(now)
+        # Only the most recent four timestamps determine automatic eligibility.
+        del attempts[:-4]
     return True
 
 

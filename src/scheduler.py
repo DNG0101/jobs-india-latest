@@ -50,7 +50,8 @@ def decide(c, s, mode, now, run):
             return False
     if mode not in ("normal","immediate") or s["last_run"]==run or now<max(s["open_until"],s.get("source_retry_at",0)):
         return False
-    if (mode=="normal" and now<due) or not allow_request(s,c["source"]["api_url"],now):
+    manual = mode=="immediate" and c["source"]["method"]=="GET" and c["source"]["adapter"]=="remotive"
+    if (mode=="normal" and now<due) or not allow_request(s,url,now,manual=manual):
         return False
     s.update(last_attempt=now,next_eligible=max(now+span,provider_deadline(s,url)),last_run=run,outstanding_request=True)
     if s["circuit"]=="open":
@@ -120,6 +121,23 @@ def cli():
         ok=decide(c,s,args.mode,now,os.environ["GITHUB_RUN_ID"])
         from .metrics import emit
         emit(enabled=c["scraping"]["enabled"],due=ok or bool(c["scraping"]["enabled"] and s["next_eligible"] and now>=s["next_eligible"]))
+        if not ok and args.mode in ("normal","immediate"):
+            if not c["scraping"]["enabled"]:
+                reason="Scraping is disabled in config.json"
+            elif s["last_run"]==os.environ["GITHUB_RUN_ID"]:
+                reason="This run already reserved a request. Start a new workflow run"
+            elif s["pending_publication"] and c["publishing"]["enabled"] and s["publication_failures"]<=c["recovery"]["publication_max_retries"]+1:
+                reason="Pending publication takes priority"
+            elif now < max(s["open_until"],s.get("source_retry_at",0)):
+                reason="Source cooldown or Retry-After is active"
+            elif args.mode=="immediate":
+                reason="Source request spacing or provider limit is active"
+            else:
+                reason="Automatic interval or daily budget is active"
+            print(reason)
+            if os.getenv("GITHUB_STEP_SUMMARY") and c["logging"]["workflow_summary"]:
+                with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+                    print(f"**Collection skipped** — {reason}.\n",file=summary)
         output("fetch",str(ok).lower())
         output("secret",c["source"]["authentication_secret_name"] or "UNCONFIGURED_SOURCE_SECRET")
         print("Source request "+("reserved" if ok else "skipped")+f" ({args.mode}).")

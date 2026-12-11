@@ -89,7 +89,8 @@ def report():
         "Unprocessed valid candidates":valid-processed if valid is not None and (progress or not valid) else default,
         "Expired records removed":metrics.get("expired"),"Empty date files removed":metrics.get("removed_dates",0 if pub=="SKIPPED" else None),
         "Current active records":active,"Today’s active records":today,
-        "Last successful scraping time":stamp(state.get("last_success")),"Next eligible scraping time":stamp(state.get("next_eligible")),
+        "Last successful scraping time":stamp(state.get("last_success")),"Next automatic scrape eligible":stamp(state.get("next_eligible")),
+        "Run mode":env.get("MODE"),
         "Circuit breaker":state.get("circuit"),"Pending publication":state.get("pending_publication"),
         "Execution duration (s)":end-start,
     }
