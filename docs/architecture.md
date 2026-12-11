@@ -9,10 +9,33 @@
 | src/extractor.py, src/identity.py, src/ledger.py | Project, fingerprint, merge, assign serials and expire records |
 | src/budget.py, src/publisher.py | Enforce storage limits and assemble deployment files |
 | data/ledger.sqlite3 | Durable identity registry, active payloads and shared serial counters on scraper-state |
+| data/scheduler.json | Admission history, cooldowns, progress and pending publication digest |
 | data/state.json | Migration marker identifying the SQLite ledger |
 | frontend/ | HTML, CSS, JS, icon and compatibility route |
 | build/, dist/ | Generated processing files and separately assembled Pages website |
 | tests/ | Unit, publication-boundary integration and headless Firefox tests |
+
+```mermaid
+flowchart TD
+    Start["Timer or manual run"] --> Gate["Validate config and restore verified state"]
+    Recover["Independent recovery"] --> Gate
+    Gate --> Cleanup["Expire individual rows"]
+    Cleanup --> Due{"Eligible live run?"}
+    Due -->|Yes| Reserve["Persist request reservation"]
+    Reserve --> Request["One HTTPS request"]
+    Request --> Parse["Validate and spool response"]
+    Parse --> Batch["Reverse order and commit unique rows"]
+    Batch --> Git["Confirmed checkpoint on scraper-state"]
+    Due -->|No| Git
+    Git --> Check{"Public data changed or pending?"}
+    Check -->|Yes| Stage["Validate snapshot and archive"]
+    Stage --> Pages["Deploy to Pages"]
+    Pages -->|Confirmed| Ack["Record deployed digest"]
+    Pages -->|Failed| Pending["Keep pending for recovery"]
+    Check -->|No| Report["Workflow summary"]
+    Ack --> Report
+    Pending --> Report
+```
 
 The timer first checks eligibility and persists the request reservation. An eligible worker reads the supplied saved batch locally and makes one configured GET or POST for live data. It extracts records, checks duplicate identities and assigns serials inside the runner. The worker never follows pagination links or application URLs. Cleanup and publication read the durable checkpoint, prune expired records and regenerate the date index. Pages uploads are gated on publication settings and the public content digest.
 

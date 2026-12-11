@@ -2,6 +2,7 @@
 import json
 import os
 import re
+from datetime import date
 
 from .errors import RecordValidationError, StateCorruptionError
 
@@ -65,6 +66,12 @@ def scheduler_state(state):
     if "published_dates" in state and (not isinstance(state["published_dates"],list) or
             any(not isinstance(day,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) for day in state["published_dates"])):
         invalid("published_dates")
+    days = state.get("published_dates", [])
+    try:
+        if len(days) != len(set(days)) or any(date.fromisoformat(day).isoformat()!=day for day in days):
+            invalid("published_dates")
+    except ValueError:
+        invalid("published_dates")
     for key in ("outstanding_request","pending_publication"):
         if type(state.get(key)) is not bool:
             invalid(key)
@@ -77,6 +84,9 @@ def scheduler_state(state):
     if state.get("circuit") not in ("closed","open","half_open"):
         invalid("circuit")
     if not isinstance(state.get("remotive_attempts"),list) or any(type(n) is not int or n<0 for n in state["remotive_attempts"]):
+        invalid("remotive_attempts")
+    attempts = state["remotive_attempts"]
+    if len(attempts)>4 or attempts!=sorted(set(attempts)):
         invalid("remotive_attempts")
     for key in ("published_digest","pending_digest"):
         if key not in state or state[key] is not None and not (isinstance(state[key],str) and re.fullmatch("[0-9a-f]{64}",state[key])):

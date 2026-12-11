@@ -7,7 +7,7 @@ const dayAt = ms => dateFmt.format(ms);
 const text = v => v==null?'':Array.isArray(v)?v.map(text).join(', '):typeof v==='object'?JSON.stringify(v):String(v);
 const dayNumber = day => Date.parse(day+'T00:00:00Z')/86400000;
 let today=dayAt(Date.now()), day=today, model=null, dataset='saved', shown=[], signature='', busy=false, refreshAt=0;
-let expiryTimer, nextExpiry=Infinity, selectedNumbers=new Set();
+let expiryTimer, reconcileAt=0, nextExpiry=Infinity, selectedNumbers=new Set();
 let loadError='', rangeContext='', selectionRevision=0;
 
 async function read(name, query='', signal) {
@@ -39,9 +39,11 @@ async function loadSnapshot(signal) {
     for(const row of page.records){
       const key=row.serial_number;
       row.deadline=Date.parse(row.expires_at);
-      if(!Number.isSafeInteger(row.serial_number) || row.serial_number<1 || key<=lastSerial ||
-         !row.fields || typeof row.fields!=='object' || Array.isArray(row.fields) ||
-         !Number.isFinite(Date.parse(row.first_scraped_at)) || Date.parse(row.expires_at)<=Date.parse(row.first_scraped_at))
+      const first=Date.parse(row.first_scraped_at);
+      if(!Number.isFinite(first) || dayAt(first)!==page.date ||
+         row.deadline-first!==48*3600000 ||
+         !Number.isSafeInteger(row.serial_number) || row.serial_number<1 || key<=lastSerial ||
+         !row.fields || typeof row.fields!=='object' || Array.isArray(row.fields))
         throw Error('Invalid public record');
       lastSerial=key;
     }
@@ -68,6 +70,7 @@ async function refresh(){
     if(next!==model){
       if(!model)dataset=next.cfg.default_dataset;
       model=next;
+      reconcileAt=Date.now()+model.cfg.display.expiry_check_seconds*1000;
       el('source').replaceChildren(...Object.entries(model.cfg.datasets).map(([k,v])=>new Option(v.name,k)));
       el('source').value=dataset;el('source').disabled=false;
       signature='';
@@ -283,6 +286,13 @@ el('copy').onclick=async()=>{
 };
 function tick(){render();notice();if(Date.now()>=refreshAt&&!document.hidden)void refresh();}
 render();await refresh();
-setInterval(tick,1000);
+// Refresh retries and IST midnight must still run with a long expiry fallback.
+setInterval(()=>{
+  const now=Date.now();
+  if(now>=reconcileAt || dayAt(now)!==today || now>=refreshAt){
+    reconcileAt=now+(model?.cfg.display.expiry_check_seconds??1)*1000;
+    tick();
+  }
+},1000);
 window.addEventListener('resize',()=>{signature='';render();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});

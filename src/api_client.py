@@ -32,15 +32,24 @@ def retry_at(header, now):
         return 0
 
 
+def provider_deadline(state, url):
+    """Earliest permitted attempt, independent of the configured interval."""
+    if urlsplit(url).hostname not in {"www.remotive.com", "remotive.com"}:
+        return 0
+    attempts = state.get("remotive_attempts", [])
+    if not attempts:
+        return 0
+    daily = attempts[-4] + 86400 if len(attempts) >= 4 else 0
+    return max(daily, attempts[-1] + 60)
+
+
 def allow_request(state, url, now):
-    host = urlsplit(url).hostname
-    if host not in {"www.remotive.com", "remotive.com"}:
-        return True
-    attempts = state.setdefault("remotive_attempts", [])
-    attempts[:] = [stamp for stamp in attempts if now - stamp < 86400]
-    if len(attempts) >= 4 or (attempts and now - attempts[-1] < 60):
+    if now < provider_deadline(state, url):
         return False
-    attempts.append(now)
+    if urlsplit(url).hostname in {"www.remotive.com", "remotive.com"}:
+        attempts = state.setdefault("remotive_attempts", [])
+        attempts[:] = [stamp for stamp in attempts if now - stamp < 86400]
+        attempts.append(now)
     return True
 
 

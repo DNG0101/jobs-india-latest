@@ -30,7 +30,7 @@ def measure(count, config):
 
 
 if __name__ == "__main__":
-    config = load_config()
+    config = load_config("tests/fixtures/remotive-config.json")
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         for count in (1000, 5000, 10000):
             measure(count, config)

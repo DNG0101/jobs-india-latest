@@ -118,7 +118,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `show_serial_number` | `true` | Editable | Display assigned serials. |
 | `row_order` | `"serial_ascending"` | Editable | Choose serial_ascending or serial_descending. |
 | `auto_refresh_seconds` | `60` | Editable | Seconds between fetches of published Pages data. |
-| `expiry_check_seconds` | `1` | Editable | Accepted by the validator. The current dashboard uses a fixed one-second fallback and a separate timer for the nearest expiry. Keep this at 1. |
+| `expiry_check_seconds` | `1` | Editable | Seconds between fallback expiry checks. The nearest expiry, IST midnight and Pages refresh are scheduled independently. |
 | `mobile_responsive` | `true` | Fixed | Use the responsive dashboard layout. |
 
 ## copy

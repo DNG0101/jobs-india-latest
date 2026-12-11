@@ -85,6 +85,9 @@ def validate(c):
         raise ConfigurationValidationError.issue("Use only public content negotiation headers")
     if len({k.lower() for k in s["headers"]})!=len(s["headers"]) or any(not re.fullmatch(r"[ -~]+",v) for v in s["headers"].values()):
         raise ConfigurationValidationError.issue("source.headers: use distinct names and printable ASCII values")
+    if any(credential_key(k) or any(ord(ch)<32 or ch in "\u2028\u2029" for ch in k)
+           for k in e["fields"]):
+        raise ConfigurationValidationError.issue("extraction.fields: use public, single-line column names")
     if not all(k.strip() for k in e["fields"]):
         raise ConfigurationValidationError.issue("extraction.fields: empty output column name")
     try:

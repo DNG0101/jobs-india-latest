@@ -6,7 +6,7 @@ import json
 import os
 import time
 from pathlib import Path
-from .api_client import allow_request
+from .api_client import allow_request, provider_deadline
 from .validation import scheduler_state
 from .config import load_config
 from .state import STATE, write_json
@@ -41,14 +41,15 @@ def decide(c, s, mode, now, run):
         s["initial_enabled_at"] = now
     base = s["last_attempt"]
     due = base+span if base is not None else s["initial_enabled_at"]+(0 if cfg["run_on_initial_setup"] else span)
-    s["next_eligible"] = max(due,s["open_until"],s.get("source_retry_at",0))
+    url = c["source"]["api_url"]
+    s["next_eligible"] = max(due,s["open_until"],s.get("source_retry_at",0),provider_deadline(s,url))
     if s["pending_publication"] and c["publishing"]["enabled"]:
         return False
     if mode not in ("normal","immediate") or s["last_run"]==run or now<max(s["open_until"],s.get("source_retry_at",0)):
         return False
     if (mode=="normal" and now<due) or not allow_request(s,c["source"]["api_url"],now):
         return False
-    s.update(last_attempt=now,next_eligible=now+span,last_run=run,outstanding_request=True)
+    s.update(last_attempt=now,next_eligible=max(now+span,provider_deadline(s,url)),last_run=run,outstanding_request=True)
     if s["circuit"]=="open":
         s["circuit"]="half_open"
     return True

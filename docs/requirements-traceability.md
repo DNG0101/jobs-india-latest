@@ -56,5 +56,9 @@ Paths below are relative to the repository root. In the test column, bare test m
 | 50. Offline test discovery, browser and performance verification | tests/run_suite.py, .github/workflows/tests.yml | hosted read-only workflow with actual counts |
 | 51. December 2–5 reverse order, IST dates and expiry | src/main.py, src/ledger.py, src/publisher.py | december_lifecycle with mock HTTP, real SQLite, staged publications and acknowledgements |
 | 52. 10,000 observations, stall, hard termination and failed deployment | src/watchdog.py, src/checkpoint.py, src/recovery.py, src/scheduler.py | partial_ingestion, runner_loss with real child processes, isolated bare Git remote and local Pages destination |
+| 53. Browser-only setup, examples and configuration reference | README.md, docs/settings.md, .github/workflows/initialize.yml | release_gates checks settings coverage and extracts both sample responses |
+| 54. Engineering quality gates | .github/workflows/tests.yml, src/health.py, src/deployment.py | workflow_contract, release_gates, remote_checkpoint, deployment and browser suite |
+| 55. Source, documentation, verification and limitations | README.md, docs/, config.json, frontend/, src/, tests/, .github/workflows/ | tests/run_suite.py, tests/performance.py and the hosted verify job |
+| 56. Prevent, validate, isolate, preserve, recover and publish | src/main.py, src/batches.py, src/checkpoint.py, src/recovery.py, src/publisher.py | preventive, partial_ingestion, runner_loss, offline_recovery and december_lifecycle |
 
 Service billing, platform outages and permanent deletion from Git history cannot be established by an offline test. Hosted runs exercise GitHub's runner. Fault-injection tests use a local deployment destination so a deliberate deployment failure cannot replace the production site.

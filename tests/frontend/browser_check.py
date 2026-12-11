@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory() as temp:
     base=Path(temp);root=base/"dist"
     cfg=load_config("tests/fixtures/remotive-config.json")
     cfg["display"]["auto_refresh_seconds"]=5
+    cfg["display"]["expiry_check_seconds"]=2
     cfg["extraction"]["fields"]={"title":"title","url":"url"}
     src=dict(default_dataset="saved",partial=False,last_success=None,
              saved={"records":[row("2026-12-02","23:50:00",2,"Saved","https://example.org/s")]},
@@ -127,7 +128,7 @@ with tempfile.TemporaryDirectory() as temp:
         get('source').value='live';get('source').onchange();
         check(get('pub').textContent.includes('Partial source update'),'partial snapshot counted');
         get('days').lastChild.click();
-        now=Date.parse('2026-12-03T23:59:00+05:30');await pause(1300);
+        now=Date.parse('2026-12-03T23:59:00+05:30');await pause(2350);
         check(!days().includes('2026-12-01') && get('days').firstChild.getAttribute('aria-current')==='date','expired date removed');
         get('days').lastChild.click();now=Date.parse('2026-12-04T00:00:00+05:30');await pause(1400);
         check(days()[0]==='2026-12-04' && get('days').firstChild.getAttribute('aria-current')==='date' &&

@@ -37,6 +37,17 @@ class WorkflowContracts(unittest.TestCase):
                     if "uses" in step:
                         self.assertRegex(step["uses"],r"^actions/[\w-]+@[a-f0-9]{40}$")
 
+    def test_initialization_is_manual_create_only_and_serialized(self):
+        init = self.flows["initialize"]
+        self.assertEqual(set(init["on"]), {"workflow_dispatch"})
+        self.assertEqual(init["concurrency"], self.pages["concurrency"])
+        self.assertEqual(init["permissions"], {"contents": "write"})
+        job = init["jobs"]["initialize"]
+        self.assertIn("refs/heads/main", job["if"])
+        script = job["steps"][-1]["run"]
+        self.assertIn('test -z "$existing"', script)
+        self.assertIn('--force-with-lease="$ref:"', script)
+
     def test_pr_job_has_read_only_token(self):
         self.assertEqual(self.flows["tests"]["permissions"],{"contents":"read"})
         self.assertFalse(self.flows["tests"]["jobs"]["verify"]["steps"][0]["with"]["persist-credentials"])
