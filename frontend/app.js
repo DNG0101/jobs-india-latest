@@ -247,7 +247,12 @@ function render(reset=false){
   el('empty').textContent=day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
   const note=el('visibilityNote');
   note.textContent=outsideWindow ? outsideWindow+' unexpired saved '+noun+' outside the '+cfg.discovery_days+'-day discovery window. This dataset reads website/search-response.json.' : '';
-  note.hidden=!!list.length || !outsideWindow;
+  if(dataset==='live' && status.repeated_matches && day===today && !list.length){
+    const count=status.repeated_matches;
+    note.textContent=count===1 ? 'The last scrape matched one previously seen record.' :
+      'All '+count+' matches in the last scrape were previously seen. Duplicates keep their original expiry.';
+  }
+  note.hidden=!!list.length || !note.textContent;
   el('empty').hidden=!!list.length;el('scroll').hidden=!list.length;
   el('tools').hidden=!cfg.copy.enabled;
   for(const id of ['first','last']){

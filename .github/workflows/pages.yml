@@ -36,7 +36,7 @@ jobs:
         run: |
           echo "EXEC_STARTED=$(date +%s)" >> "$GITHUB_ENV"
           python3 -c 'import time; print(f"SCRAPER_JOB_DEADLINE={time.monotonic()+1200}")' >> "$GITHUB_ENV"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # checkout@v6.1.0
         with:
           ref: main
           fetch-depth: 0
@@ -51,7 +51,7 @@ jobs:
           python3.12 tests/frontend/browser_check.py
       - name: Check out authoritative state
         if: inputs.mode != 'test' && inputs.mode != 'validate'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # checkout@v6.1.0
         with:
           ref: scraper-state
           path: .runtime-state
@@ -126,9 +126,9 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/inventory.json"
           repo_kib=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.size')
           /usr/bin/python3.12 -m src.safe_run budget "$repo_kib" "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/artifact.tar"
-      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # configure-pages@v5
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # configure-pages@v6.0.0
         if: steps.stage.outputs.deploy == 'true'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # upload-artifact@v7.0.2
         if: steps.stage.outputs.deploy == 'true'
         with:
           name: github-pages-${{ github.run_attempt }}
@@ -159,7 +159,7 @@ jobs:
           echo "DEPLOY_STARTED=$(date +%s.%N)" >> "$GITHUB_ENV"
       - id: deploy
         if: steps.stage.outputs.deploy == 'true'
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # deploy-pages@v5.0.1
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
       - name: Record deployment result

@@ -61,6 +61,13 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
                 partial=bool(source["partial"]),source_failures=runtime["consecutive_failures"],
                 last_successful_scrape=iso(source["last_success"]) if source["last_success"] is not None else None,
                 interval_minutes=cfg["scraping"]["interval_minutes"])
+    progress=runtime.get("ingestion_progress",{}).get("live",{})
+    # Publish only the aggregate count when the latest completed run was all repeats.
+    if (runtime.get("last_run") and progress.get("run_id")==runtime["last_run"]
+            and not runtime.get("outstanding_request") and not status["partial"]
+            and not status["source_failures"] and status["last_successful_scrape"]
+            and progress.get("total",0)>0 and progress["total"]==progress.get("duplicates")):
+        status["repeated_matches"]=progress["total"]
     compat=dict(timezone="Asia/Kolkata",default_dataset=public["default_dataset"],last_success=source["last_success"],
                 partial=status["partial"],**{k:public[k] for k in ("application","display","copy","pagination")})
     aliases={}

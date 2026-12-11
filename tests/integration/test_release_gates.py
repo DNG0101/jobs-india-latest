@@ -12,6 +12,7 @@ from src.errors import ConfigurationValidationError, StateCorruptionError
 from src.extractor import project_response
 from src.ledger import Ledger
 from src.reverse_batch import ReverseBatch
+from src.publisher import publish
 from src.state import write_json
 from src.validation import scheduler_state
 
@@ -56,6 +57,24 @@ class ReleaseGates(unittest.TestCase):
         self.assertFalse(scheduler.decide(cfg, state, "immediate", 86499, "early"))
         self.assertEqual(state["next_eligible"], 86500)
         self.assertTrue(scheduler.decide(cfg, state, "normal", 86500, "due"))
+
+    def test_duplicate_explanation_only_describes_current_complete_run(self):
+        cfg = load_config("tests/fixtures/remotive-config.json")
+        source = dict(default_dataset="live", last_success=100, partial=False,
+                      live={"records":[]}, saved={"records":[]})
+        progress = dict(run_id="current", total=6, duplicates=6)
+        runtime = dict(consecutive_failures=0, last_run="current", ingestion_progress={"live":progress})
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, (run, partial, expected) in enumerate([
+                ("current", False, 6), ("prior", False, None), ("current", True, None)
+            ]):
+                progress["run_id"] = run
+                source["partial"] = partial
+                out = Path(tmp, str(i))
+                publish(destination=out, config=cfg, runtime=runtime, source=source, now=100)
+                status = json.loads((out / "data/status.json").read_bytes())
+                self.assertEqual(status.get("repeated_matches"), expected)
+                self.assertNotIn("run_id", status)
 
     def test_corrupt_schedule_cannot_reopen_quota(self):
         with tempfile.TemporaryDirectory() as temp, chdir(temp):
