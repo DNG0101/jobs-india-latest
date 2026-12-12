@@ -12,12 +12,13 @@
 <p id="loginStatus" role="status"></p>
 </form>
 <main id="dashboard" hidden><header><div><h1 id="title">Latest Job Updates</h1><p id="pub" role="status">Loading publication…</p></div>
-<label>Dataset<select id="source" disabled></select></label><div class="actions"><button id="manageUrls" type="button" aria-controls="urlPanel" aria-expanded="false">Browser URLs</button>
+<label>Dataset<select id="source" disabled></select></label><div class="actions"><button id="manageUrls" type="button" aria-haspopup="dialog" aria-controls="urlPanel" aria-expanded="false">Browser URLs</button>
 <button id="scrape" type="button">Scrape now</button>
 <a href="https://github.com/DNG0101/jobs-india-latest/actions/workflows/timer.yml" rel="noopener noreferrer" target="_blank">View runs</a>
 <button id="logout" type="button">Sign out</button></div></header>
-<section id="urlPanel" class="panel" hidden aria-labelledby="urlTitle">
-<div class="dayhead"><h2 id="urlTitle">Browser URLs</h2><button id="reloadUrls" type="button">Reload</button>
+<dialog id="urlPanel" class="panel" aria-labelledby="urlTitle">
+<div class="dialogHead"><h2 id="urlTitle">Browser URLs</h2><button id="closeUrls" type="button" autofocus>Close</button></div>
+<div class="dayhead"><button id="reloadUrls" type="button">Reload</button>
 <a href="https://github.com/DNG0101/jobs-india-latest/actions/workflows/search-urls.yml" target="_blank" rel="noopener noreferrer">View URL updates</a></div>
 <p>Changes are public in config.json on main. Use only Remotive search links with location, lang and skills.</p>
 <ol id="urlList"></ol>
@@ -27,14 +28,24 @@
 <div class="actions"><button type="submit" id="saveUrl">Add URL</button><button type="button" id="cancelUrl" hidden>Cancel</button></div>
 </form>
 <p role="status" id="urlStatus"></p>
-</section>
+</dialog>
 <p id="sessionNotice" role="status"></p><p id="runStatus" role="status"></p>
 <p id="alert" role="status" hidden></p>
 <section class="metrics" aria-label="Availability"><div><span id="totalLabel">Total available jobs</span><strong id="total">—</strong><span id="allDates"></span></div><div><span>Available serial range</span><strong id="range">—</strong></div><div><span id="updateLabel">Last successful API scrape · IST</span><strong id="lastUpdate">—</strong></div></section>
 <section class="panel"><div class="dayhead"><h2 id="dateTitle">Records by date</h2><span id="today">Today · IST</span></div>
 <nav id="days" aria-label="Select a scrape date"></nav>
 <div id="tools"><label>From S.No.<input id="first" type="number" min="1" step="1" inputmode="numeric"></label><label>To S.No.<input id="last" type="number" min="1" step="1" inputmode="numeric"></label>
-<button id="copy" disabled>Copy</button><span id="selection" aria-live="polite"></span></div>
+<div class="shareActions"><button id="copy" disabled>Copy</button><button id="whatsapp" disabled>WhatsApp</button></div>
+<button id="changeNumber" type="button" hidden>Change number</button><span id="selection" aria-live="polite"></span></div>
+<dialog id="phoneDialog" class="panel" aria-labelledby="phoneTitle">
+<div class="dialogHead"><h2 id="phoneTitle">WhatsApp number</h2><button id="closePhone" type="button">Close</button></div>
+<form id="phoneForm">
+<label for="mobile">Mobile number</label>
+<input id="mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210" maxlength="32" aria-describedby="phoneHint" required autofocus>
+<p id="phoneHint">For India, enter 10 digits. For other countries, include + and the country code. Saved on this browser until you forget it.</p>
+<p id="phoneError" role="alert"></p>
+<div class="actions"><button id="savePhone" type="submit">Save and open WhatsApp</button><button id="forgetPhone" type="button" hidden>Forget number</button></div>
+</form></dialog>
 <p id="feedback" role="status"></p><textarea id="fallback" aria-label="Text to copy" hidden readonly></textarea>
 <p id="empty" role="status">Loading records…</p><p id="visibilityNote" hidden></p><button id="showFeed" type="button" hidden></button><p id="browse" hidden><a id="searchLink" target="_blank" rel="noopener noreferrer">Open this search on Remotive</a></p><div id="scroll" tabindex="0" aria-label="Scrollable records table" hidden><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></section>
 <section class="panel" id="recent" hidden aria-labelledby="recentTitle">

@@ -12,9 +12,15 @@ GitHub Actions collects one JSON response per eligible run. GitHub Pages shows t
 
 This prompt only hides the dashboard. The repository, state and published JSON remain public. Review [browser storage risks](docs/security.md) before saving a token. Forks must change the owner ID, login and workflow target in frontend/app.js before using this dashboard.
 
+## Share a selected range on WhatsApp
+
+Choose a date and serial range, then click **WhatsApp** beside **Copy**. Enter a 10-digit Indian mobile number or a full number with country code. **Save and open WhatsApp** opens a draft with exactly the Copy text. Review the recipient and message, then press Send in WhatsApp yourself.
+
+The number stays in this browser’s local storage, including after dashboard sign-out. **Change number** lets you replace it or **Forget number**. Use a trusted browser. Clicking WhatsApp sends the number and message to wa.me in the link, which may remain in browser history. No number is written to GitHub. For long drafts, choose a smaller range or paste the copied text. This manual link does not activate any automated messaging integration.
+
 ## Manage browser URLs from the dashboard
 
-After unlocking, click **Browser URLs**. Open an existing link, paste a new search and click **Add URL**, choose **Edit → Save changes**, or confirm **Delete**. Keep at least one URL. To replace the only URL, use Edit. Each URL must be public and include location, lang and skills.
+After unlocking, click **Browser URLs**. Close the window with **Close** or Escape. Closing does not cancel a queued update. Open an existing link, paste a new search and click **Add URL**, choose **Edit → Save changes**, or confirm **Delete**. Keep at least one URL. To replace the only URL, use Edit. Each URL must be public and include location, lang and skills.
 
 **Update browser URLs** uses the existing Actions write permission. The owner-only workflow validates one change, checks that config.json has not changed, and pushes a normal commit to main. No Contents write permission is needed on the browser token. **Reload** discards the draft and reads main again. If a save is unconfirmed, check **View URL updates** before retrying. Wait for confirmation before using **Scrape now**. Saving alone does not request jobs.
 

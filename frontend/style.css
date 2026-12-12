@@ -19,7 +19,17 @@
 #remember,.actions a{color:#405d58;font-size:.875rem}
 #loginStatus{color:#844218}
 #sessionNotice:empty,#runStatus:empty,#loginStatus:empty{display:none}
-#urlPanel{margin-top:1rem}
+dialog.panel{color:inherit;width:min(38rem,calc(100% - 1.5rem));max-height:85dvh;overscroll-behavior:contain;margin:auto;box-shadow:0 1rem 4rem #09232138}
+dialog::backdrop{background:#09232180}
+body:has(dialog[open]){overflow:hidden}
+.dialogHead,.shareActions{display:flex;align-items:center;gap:.55rem}
+.dialogHead{justify-content:space-between;position:sticky;top:0;background:white;padding-bottom:.7rem;z-index:2}
+#phoneDialog{width:min(26rem,calc(100% - 1.5rem))}
+#mobile{width:100%;margin-top:.4rem}
+#phoneHint,#changeNumber{font-size:.875rem}
+#phoneError{color:#963d33}
+#whatsapp,#savePhone{background:#147541;color:white;border-color:#147541}
+#changeNumber{padding-inline:.5rem}
 #urlList{padding-left:1.6rem}
 #urlList li{padding:.75rem 0;border-top:1px solid var(--edge)}
 #urlList a{display:block;overflow-wrap:anywhere;font-size:.9rem;max-height:8rem;overflow:auto}

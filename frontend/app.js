@@ -142,7 +142,7 @@ function setupSearchEditor(){
   let current=null, editing=null, busy=false;
   function pending(value){
     busy=value;
-    for(const control of panel.querySelectorAll('button,textarea'))control.disabled=value;
+    for(const control of panel.querySelectorAll('button:not(#closeUrls),textarea'))control.disabled=value;
   }
   function select(index){
     editing=index;
@@ -241,10 +241,12 @@ function setupSearchEditor(){
     }finally{pending(false);}
   }
   el('manageUrls').onclick=()=>{
-    panel.hidden=!panel.hidden;
-    el('manageUrls').setAttribute('aria-expanded',String(!panel.hidden));
-    if(!panel.hidden && !field.value)void load();
+    panel.showModal();
+    el('manageUrls').setAttribute('aria-expanded','true');
+    if(!field.value)void load();
   };
+  el('closeUrls').onclick=()=>panel.close();
+  panel.addEventListener('close',()=>el('manageUrls').setAttribute('aria-expanded','false'));
   el('reloadUrls').onclick=load;
   el('cancelUrl').onclick=()=>select(null);
   form.onsubmit=event=>{
@@ -382,7 +384,7 @@ function selection(){
   const n=selectedNumbers.size;
   for(const row of el('rows').rows)row.classList.toggle('selected',selectedNumbers.has(Number(row.dataset.serial)));
   el('fallback').hidden=true;el('fallback').value='';el('feedback').textContent='';
-  el('selection').textContent=n+' selected'+(!n && shown.length && model.cfg.copy.range_selection ? ' · Enter a whole-number range containing an available serial.' : '');el('copy').disabled=!model.cfg.copy.enabled||n===0;
+  el('selection').textContent=n+' selected'+(!n && shown.length && model.cfg.copy.range_selection ? ' · Enter a whole-number range containing an available serial.' : '');el('whatsapp').disabled=el('copy').disabled=!model.cfg.copy.enabled||n===0;
 }
 function mountRows(body,records,makeRow,threshold,reset){
   const viewport=body.closest('div');
@@ -576,13 +578,94 @@ function formatCopy(rows, columns, cfg){
   return lines.join(details?'\n\n':c.record_separator);
 }
 
+function selectedMessage(){
+  if(!model || signingOut || !credential)return;
+  const requestedDay=day;
+  render();
+  if(day!==requestedDay || !model.cfg.copy.enabled)return;
+  const rows=selected();
+  if(!rows.length)return;
+  return {rows,content:formatCopy(rows,model.cfg.datasets[dataset].columns,model.cfg)};
+}
+
+function setupWhatsApp(){
+  const key='jobs-india-latest.whatsapp.v1';
+  const dialog=el('phoneDialog'), input=el('mobile'), change=el('changeNumber');
+  let opening=false;
+  function normalize(value){
+    const phone=value.trim().replace(/[ ()-]/g,'');
+    if(/^[6-9]\d{9}$/.test(phone))return '91'+phone;
+    if(!/^\+?[1-9]\d{7,14}$/.test(phone))return '';
+    const digits=phone.replace(/^\+/,'');
+    if(digits.startsWith('91') && !/^91[6-9]\d{9}$/.test(digits))return '';
+    return digits;
+  }
+  function saved(){
+    try{
+      const digits=localStorage.getItem(key);
+      return digits && normalize('+'+digits)===digits ? digits : '';
+    }catch{return '';}
+  }
+  function update(){
+    const number=saved();
+    change.hidden=!number;
+    change.textContent='Change number · •••• '+number.slice(-4);
+  }
+  function ask(number){
+    opening=!number;
+    input.value=number?'+'+number:'';
+    el('phoneError').textContent='';
+    el('forgetPhone').hidden=!number;
+    el('savePhone').textContent=opening?'Save and open WhatsApp':'Save number';
+    dialog.showModal();
+    input.focus();
+  }
+  function share(number){
+    const message=selectedMessage();
+    if(!message){el('feedback').textContent='Select an available range again.';return;}
+    const link=document.createElement('a');
+    link.href='https://wa.me/'+number+'?text='+encodeURIComponent(message.content);
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    el('feedback').textContent='Review the draft in WhatsApp before sending. If the link is too long, select fewer jobs or use Copy.';
+  }
+  el('whatsapp').onclick=()=>{
+    const number=saved();
+    if(number)share(number);
+    else ask('');
+  };
+  change.onclick=()=>ask(saved());
+  el('closePhone').onclick=()=>dialog.close();
+  el('forgetPhone').onclick=()=>{
+    try{localStorage.removeItem(key);}
+    catch{el('phoneError').textContent='Clear site data to remove the saved number.';return;}
+    dialog.close();update();
+  };
+  el('phoneForm').onsubmit=event=>{
+    event.preventDefault();
+    const number=normalize(input.value);
+    if(!number){
+      el('phoneError').textContent='Enter a 10-digit Indian mobile number or a full international number with country code.';
+      input.focus();return;
+    }
+    try{localStorage.setItem(key,number);}
+    catch{el('phoneError').textContent='Storage unavailable. Allow site storage to save your number.';return;}
+    dialog.close();update();
+    if(opening)share(number);
+  };
+  dialog.addEventListener('close',()=>{input.value='';});
+  window.addEventListener('storage',event=>{if(event.key===key)update();});
+  update();
+}
+setupWhatsApp();
 el('copy').onclick=async()=>{
-  if(!model)return;
-  const requestedDay=day;render();if(day!==requestedDay)return;
-  const c=model.cfg.copy,rows=selected();
-  if(!rows.length||!c.enabled)return;
-  const content=formatCopy(rows,model.cfg.datasets[dataset].columns,model.cfg);
-  const revision=selectionRevision;
+  const message=selectedMessage();
+  if(!message)return;
+  const {rows,content}=message;
+  const c=model.cfg.copy,revision=selectionRevision;
   try{await navigator.clipboard.writeText(content);if(revision!==selectionRevision)return;el('feedback').textContent='Copied '+rows.length+' records.';}
   catch{
     if(revision!==selectionRevision || rows.some(r=>!eligible(r,Date.now())))return;

@@ -135,6 +135,7 @@ with tempfile.TemporaryDirectory() as temp:
         check(vault && !vault.includes(account) && !get('pat').value,'encrypted local storage');
         const waitFor=async predicate=>{for(let i=0;i<100 && !predicate();i++)await pause(50);check(predicate(),'URL update timed out '+get('urlStatus').textContent)};
         get('manageUrls').click();await waitFor(()=>!get('urlEditor').hidden);
+        check(get('urlPanel').open && get('urlPanel').matches(':modal'),'browser URL modal');
         check(get('urlList').querySelector('a').textContent===original,'read main URLs');
         const submit=value=>{get('urlInput').value=value;get('saveUrl').click()};
         submit(original);check(!writes && get('urlStatus').textContent.includes('already'),'duplicate URL blocked');
@@ -150,7 +151,8 @@ with tempfile.TemporaryDirectory() as temp:
         check(urls.length===1 && urls[0]===original && writes===3,'delete URL');
         rev++;submit(extra);await waitFor(()=>!get('saveUrl').disabled);
         check(writes===3 && get('urlStatus').textContent.includes('Reload'),'stale revision blocked');
-        get('manageUrls').click();
+        get('closeUrls').click();
+        check(!get('urlPanel').open,'close browser URLs');
         get('scrape').click();get('scrape').click();await pause(60);
         check(dispatches===1 && !badRequest && get('runStatus').textContent.includes('accepted'),'one immediate workflow');
       }else check(apiChecks===1 && !dispatches && dataReads>0,'revalidate on reload');
@@ -182,16 +184,34 @@ with tempfile.TemporaryDirectory() as temp:
         let copied;Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
         const range=(a,b)=>{get('first').value=a;get('last').value=b;get('first').oninput()};
         for(const [a,b] of [['',3],['abc',3],[1.5,3],[-1,3],[0,3],[3,1],[1,4],[2,2]]){
-          range(a,b);check(get('copy').disabled,'invalid range '+a+' to '+b);
+          range(a,b);check(get('copy').disabled && get('whatsapp').disabled,'invalid range '+a+' to '+b);
         }
         range(1,3);await get('copy').onclick();
         check(copied===['1.title: A line,url:https://example.org/a','3.title: B,url:javascript:alert(1)'].join(String.fromCharCode(10)),'exact multiline text');
+        const drafts=[];
+        document.addEventListener('click',event=>{
+          const anchor=event.target.closest('a');
+          if(anchor){event.preventDefault();drafts.push(new URL(anchor.href));}
+        },true);
+        get('whatsapp').click();
+        check(get('phoneDialog').open && !drafts.length,'prompt for first phone');
+        get('mobile').value='invalid';get('savePhone').click();
+        check(get('phoneError').textContent && !drafts.length,'invalid phone');
+        get('mobile').value='98765 43210';get('savePhone').click();
+        check(!get('phoneDialog').open && drafts.length===1 && drafts[0].origin==='https://wa.me'
+          && drafts[0].pathname==='/919876543210' && drafts[0].searchParams.get('text')===copied,'WhatsApp matches Copy');
+        check(localStorage.getItem('jobs-india-latest.whatsapp.v1')==='919876543210','remember number');
+        get('changeNumber').click();get('mobile').value='+1 202 555 0123';get('savePhone').click();
+        check(drafts.length===1,'changing number alone never shares');
         const writer=navigator.clipboard.writeText;
         navigator.clipboard.writeText=async()=>{throw Error('denied')};
         await get('copy').onclick();check(!get('fallback').hidden && get('fallback').value===copied,'manual copy');
         navigator.clipboard.writeText=writer;
         get('first').value=3;get('first').oninput();await get('copy').onclick();
         check(get('selection').textContent==='1 selected' && get('rows').querySelectorAll('.selected').length===1 && copied==='3.title: B,url:javascript:alert(1)','inclusive range');
+        get('whatsapp').click();
+        check(!get('phoneDialog').open && drafts.length===2 && drafts[1].pathname==='/12025550123'
+          && drafts[1].searchParams.get('text')===copied,'reuse changed number with latest range');
         stage='mixed';now+=6500;await pause(1700);
         check(get('title').textContent!=='New snapshot' && !get('alert').hidden,'mixed snapshot rejected');
         stage='new';now+=6500;await pause(1700);
@@ -202,6 +222,11 @@ with tempfile.TemporaryDirectory() as temp:
         range(1999,2000);await get('copy').onclick();
         const expected=[1999,2000].map(n=>['Job '+n,'Title: Job '+n,'Company: Example','Location: India',
           'Skills: Python, SQL','Seniority: Senior','Job Type: Full-time','URL: https://example.org/'+n].join('\\n')).join('\\n\\n');
+        get('whatsapp').click();
+        check(drafts[2].searchParams.get('text')===copied,'multiline offscreen WhatsApp draft');
+        get('changeNumber').click();get('forgetPhone').click();get('whatsapp').click();
+        check(get('phoneDialog').open && !get('mobile').value && drafts.length===3,'forget phone');
+        get('closePhone').click();
         check(copied===expected,'offscreen job blocks without dates '+copied);
         navigator.clipboard.writeText=async()=>{throw Error('denied')};
         await get('copy').onclick();
