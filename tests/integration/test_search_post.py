@@ -54,7 +54,30 @@ class SearchPOST(unittest.TestCase):
             self.assertEqual(params["facetFilters"],[["location_filters:India"],["lang:en"],["skills:sql","skills:data analysis","skills:ai/ml"]])
             self.assertEqual([r["url"] for _,r in batch],["https://example.org/b","https://example.org/a"])
 
-    def test_absent_secret_does_not_consume_attempt(self):
+    def test_anonymous_search_has_no_session_or_token_even_with_environment_secret(self):
+        self.source["authentication_secret_name"]=None
+        validate(self.cfg)
+        with tempfile.TemporaryDirectory() as d, chdir(d), patch.dict(os.environ,
+                {"HAS_SOURCE_CREDENTIAL":"false","SOURCE_TOKEN":"unused-test-secret"},clear=True):
+            for mode in ("normal","immediate"):
+                self.assertTrue(decide(self.cfg,load(),mode,1000,"1"))
+            response=BytesIO(b'{"result":{"results":[{"hits":[]}]}}')
+            response.status=200
+            response.headers=Message()
+            response.headers["Content-Type"]="application/json"
+            with patch("src.api_client.build_opener") as opener:
+                opener.return_value.open.return_value=response
+                result=fetch_configured(self.source,self.cfg["safety"],json.load)
+                self.assertEqual(result["result"]["results"][0]["hits"],[])
+                opener.return_value.open.assert_called_once()
+                req=opener.return_value.open.call_args.args[0]
+                self.assertEqual((req.get_method(),req.full_url),("POST",SEARCH_API))
+                self.assertIsNone(req.get_header("Authorization"))
+                self.assertIsNone(req.get_header("Cookie"))
+                self.assertNotIn(b"unused-test-secret",req.data)
+                self.assertEqual(json.loads(req.data),search_body(self.source["search_url"]))
+
+    def test_explicit_auth_still_requires_its_secret(self):
         with tempfile.TemporaryDirectory() as d, chdir(d), patch.dict(os.environ,{"HAS_SOURCE_CREDENTIAL":"false"},clear=True):
             state=load()
             for mode in ("normal","immediate"):

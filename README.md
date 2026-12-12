@@ -2,7 +2,7 @@
 
 GitHub Actions collects one JSON response per eligible run. GitHub Pages shows the accepted records by their first scrape date in India. Your computer can be switched off. [Open the jobs dashboard](https://dng0101.github.io/jobs-india-latest/)
 
-**Already using DNG0101/jobs-india-latest?** Open **Actions → Jobs scraper timer → Run workflow**, select **main**, choose **normal**, and click **Run workflow**. This checks whether collection is due and publishes changes in the same run. You do not need a second workflow. This installation uses an authenticated search POST with a 180-minute automatic interval. Set up [authorized search access](docs/extraction.md#live-search-setup) before the first collection. Look at the current switch before running. [Open config.json](config.json)
+**Already using DNG0101/jobs-india-latest?** Open **Actions → Jobs scraper timer → Run workflow**, select **main**, choose **normal**, and click **Run workflow**. This checks whether collection is due and publishes changes in the same run. You do not need a second workflow. This installation sends one [anonymous search POST](docs/extraction.md#live-search-setup) per eligible run with a 180-minute automatic interval. Look at the current switch before running. [Open config.json](config.json)
 
 ## 1. Set up a new public repository
 
@@ -26,7 +26,7 @@ On **main**, edit [config.json](config.json). Keep scraping paused while changin
 | extraction.fields | Map each public column name to its source path. The order of this object sets the copy order. Include the application URL when the source provides it. |
 | extraction.identity_fields and deduplication | Map a reliable source ID and, when available, the URL. Include those names in **identifier_priority**, ending with **fingerprint**. Choose at least two distinct stable mapped fields for **fingerprint_fields**. |
 | scraping.interval_minutes | Enter a positive multiple of 30. For instance, **60** means hourly eligibility and **360** means every six hours. |
-| source.authentication_secret_name | This search uses **SOURCE_REMOTIVE_EXPORT_TOKEN**. Leave **null** only for anonymous feeds. For a supported bearer-token source, open **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Name it, for example, **SOURCE_FEED_TOKEN**, paste the token as its value, and enter only the secret name in config.json. |
+| source.authentication_secret_name | Keep **null** for this anonymous search. No secret or browser session is needed to send the request. For a supported bearer-token source, open **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Name it, for example, **SOURCE_FEED_TOKEN**, paste the token as its value, and enter only the secret name in config.json. |
 
 For example, an authorized jobs endpoint might return this response.
 

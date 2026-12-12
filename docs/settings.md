@@ -32,7 +32,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `headers` | `{"Accept":"application/json"}` | Editable | Public string header map. Allowed names are Accept, Accept-Language and Content-Type. |
 | `query_parameters` | `{}` | Editable | Public query key/value string map appended to the request. |
 | `request_body` | `null` | Editable | For the configured search, null generates the POST body from search_url. Other endpoints accept a JSON body or null. |
-| `authentication_secret_name` | `"SOURCE_REMOTIVE_EXPORT_TOKEN"` | Editable | Repository Actions secret containing a bearer token. Use null for anonymous access or a name matching SOURCE_[A-Z0-9_]+. |
+| `authentication_secret_name` | `null` | Editable | Repository Actions secret containing a bearer token. Use null for anonymous access or a name matching SOURCE_[A-Z0-9_]+. |
 | `adapter` | `"direct_jobs"` | Editable | Use generic for your mapping, remotive for the public feed, or direct_jobs for an authorized search response. See [the response contract](extraction.md#direct-job-responses). |
 | `search_url` | `India skills search (see config.json)` | Editable | Remotive browser search URL with location, lang, skills and skillsOperator query options. The live search sends these filters in the POST body. The legacy public feed filters locally. |
 | `attribution` | `"Source: Remotive"` | Editable | Public source credit shown on the site. |

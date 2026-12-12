@@ -68,8 +68,6 @@ def fetch_configured(source, limits, decode):
     from urllib.parse import urlencode
     url=source["api_url"]
     if url==SEARCH_API:
-        if not source.get("authentication_secret_name"):
-            raise SourceAuthenticationError("Search export needs a service credential")
         source=dict(source,request_body=search_body(source["search_url"]))
     if source["query_parameters"]:
         url+=("&" if "?" in url else "?")+urlencode(source["query_parameters"])

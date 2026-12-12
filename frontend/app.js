@@ -55,7 +55,7 @@ async function loadSnapshot(signal) {
 function notice(){
   const s=model?.status, messages=[];
   if(loadError) messages.push(model?'Stale data · Showing the last verified publication. Refresh will retry.':'Could not load a verified publication. Retrying automatically.');
-  if(s?.awaiting_search && !s.source_failures) messages.push('Waiting for the first authorized search response. Check the Jobs scraper timer summary in GitHub Actions.');
+  if(s?.awaiting_search && !s.source_failures) messages.push('Waiting for the first successful search response. Check the Jobs scraper timer summary in GitHub Actions.');
   if(s?.source_failures) messages.push('Stale data · The latest source attempt failed.');
   else if(s?.scraping_enabled && s.last_successful_scrape && Date.now()-Date.parse(s.last_successful_scrape)>s.interval_minutes*120000)
     messages.push('Source update overdue.');

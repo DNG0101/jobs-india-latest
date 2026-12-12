@@ -101,8 +101,6 @@ def validate(c):
     if url == SEARCH_API:
         if s["method"]!="POST" or s["adapter"]!="direct_jobs" or s["query_parameters"]:
             raise ConfigurationValidationError.issue("Search requires direct_jobs, POST and no extra query parameters")
-        if not s["authentication_secret_name"]:
-            raise ConfigurationValidationError.issue("Configure the authorized search export service credential")
         try:
             expected=search_body(s["search_url"])
         except ValueError:
