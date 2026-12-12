@@ -58,6 +58,15 @@ with tempfile.TemporaryDirectory() as temp:
     src["live"]["records"].append(row("2026-12-03","00:01:00",500,"New job","https://example.org/new"))
     write_json(base/"build/records.json",src)
     publish(Path("frontend"),base/"build",root/"next",now=publication_time,config=cfg,runtime={"consecutive_failures":0})
+    cfg["source"]["adapter"]="direct_jobs"
+    cfg["extraction"]["fields"]["discovered_on"]="discovered_on"
+    src["saved"]["records"]=[]
+    src["live"]["records"]=[row("2026-12-05","00:00:00",n,"Older "+str(n),"https://example.org/"+str(n)) for n in (1,2)]
+    for record in src["live"]["records"]:
+        record["fields"]["discovered_on"]="2026-11-30 00:00:00"
+    src["live"]["records"][1]["fixed_discovery"]=True
+    publish(Path("frontend"),destination=root/"fixed",source=src,now=publication_time+172800,
+            config=cfg,runtime={"consecutive_failures":0})
     bundle, = root.glob("app.*.js")
     html=(root/"index.html").read_text().replace(f'<script type="module" src="./{bundle.name}"></script>', '')
     test="""
@@ -129,6 +138,7 @@ with tempfile.TemporaryDirectory() as temp:
         }
       }
       if(typeof url==='string' && url.startsWith('./data/') && stage!=='old'){
+        if(stage==='fixed')return native('./fixed/'+url.slice(2),args);
         if(stage==='mixed' && url.includes('2026-12-03.json'))return native(url,args);
         return native('./next/'+url.slice(2),args);
       }
@@ -179,11 +189,28 @@ with tempfile.TemporaryDirectory() as temp:
         get('closeIssues').click();
         get('openSettings').click();await waitFor(()=>!get('scheduleForm').hidden);
         fits('settings');
+        check(!get('discoverTime').checked && get('discoveryDate').hidden && get('discoveredFrom').disabled,'default date off');
+        get('discoverTime').click();
+        const picker=get('discoveredFrom');
+        check(!get('discoveryDate').hidden && picker.required && !picker.checkValidity(),'start date required');
+        picker.value='2026-12-04';
+        check(!picker.checkValidity() && picker.max==='2026-12-03','IST future date blocked');
+        picker.value='2026-11-30';
+        check(picker.checkValidity(),'valid start date');
+        fits('settings');
         check(get('interval').value==='3' && get('daily').value==='4','load schedule');
         get('interval').value='6';get('daily').value='3';get('cadence').value='60';get('automatic').value='false';
         get('saveSchedule').click();await waitFor(()=>!get('saveSchedule').disabled);
         check(scraping.interval_minutes===360 && scraping.maximum_automatic_per_day===3 && !scraping.enabled &&
           scraping.eligibility_minutes===60 && get('settingsStatus').textContent.includes('Saved'),'settings commit confirmed');
+        check(scraping.discovered_from==='2026-11-30','start date saved');
+        get('closeSettings').click();
+        get('openSettings').click();await waitFor(()=>!get('scheduleForm').hidden);
+        check(get('discoverTime').checked && picker.value==='2026-11-30','saved date restored');
+        get('discoverTime').click();
+        check(picker.disabled && get('discoveryDate').hidden,'date disabled');
+        get('saveSchedule').click();await waitFor(()=>!get('saveSchedule').disabled);
+        check(scraping.discovered_from===null && picker.disabled,'saved off');
         get('closeSettings').click();
         get('scrape').click();get('scrape').click();await pause(60);
         check(dispatches===1 && !badRequest && get('runStatus').textContent.includes('accepted'),'one immediate workflow');
@@ -339,6 +366,10 @@ with tempfile.TemporaryDirectory() as temp:
         check(!get('alert').hidden,'offline stale snapshot retained');
         get('days').lastChild.click();
         counts({'2026-12-05':0,'2026-12-03':2},2,'3–500');
+        stage='fixed';now+=6500;
+        document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
+        counts({'2026-12-05':1},1,'2–2');
+        check(get('rows').textContent.includes('Older 2') && !get('copy').disabled,'fixed date overrides rolling age only for new matches');
         await native('/passed',{method:'POST'});
       }
       }

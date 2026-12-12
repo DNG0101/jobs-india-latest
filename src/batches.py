@@ -42,6 +42,10 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
     tuning=cfg["optimization"]
     recovery=cfg["recovery"]
     size=tuning["default_batch_size"]
+    fixed_date=name=="live" and cfg["scraping"].get("discovered_from") is not None
+    if fixed_date:
+        ledger.sql.execute("""CREATE TABLE IF NOT EXISTS fixed_discovery(
+            uid INTEGER PRIMARY KEY REFERENCES active(uid) ON DELETE CASCADE)""")
     allow_return=cfg["deduplication"].get("allow_expired_jobs_to_reappear",False)
     columns=None
     if name=="live" and cfg["source"]["adapter"]=="direct_jobs" and not allow_return:
@@ -74,6 +78,9 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
                 with atomic_record(ledger):
                     outcome=ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],
                                           record_seen,allow_return,columns)
+                    if fixed_date and outcome in ("accepted","returned"):
+                        uid,=record_seen.pending
+                        ledger.sql.execute("INSERT INTO fixed_discovery VALUES (?)",(uid,))
             except RecordValidationError:
                 if not cfg["extraction"]["skip_invalid_records"]:
                     raise

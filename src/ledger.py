@@ -286,10 +286,17 @@ class Ledger:
         emit(expired=removed,retention=time.perf_counter()-start)
 
     def rows(self,name):
-        for first,expires,day,serial,fields,legacy in self.sql.execute(
-                "SELECT first_scraped_at,expires_at,date,serial_number,fields,legacy_slot FROM published_rows WHERE dataset=? ORDER BY date,serial_number",(name,)):
-            yield dict(first_seen=first,expires=expires,day=day,serial=serial,fields=json.loads(fields),
-                       first_scraped_at=first,expires_at=expires,date=day,serial_number=serial,legacy_slot=bool(legacy))
+        fixed=name=="live" and self.sql.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixed_discovery'").fetchone()
+        marker="uid IN (SELECT uid FROM fixed_discovery)" if fixed else "0"
+        for first,expires,day,serial,fields,legacy,selected in self.sql.execute(
+                "SELECT first_scraped_at,expires_at,date,serial_number,fields,legacy_slot,"+marker+
+                " FROM published_rows WHERE dataset=? ORDER BY date,serial_number",(name,)):
+            record=dict(first_seen=first,expires=expires,day=day,serial=serial,fields=json.loads(fields),
+                        first_scraped_at=first,expires_at=expires,date=day,serial_number=serial,legacy_slot=bool(legacy))
+            if selected:
+                record["fixed_discovery"]=True
+            yield record
 
     def select_scope(self,name,scope):
         previous=self.sql.execute("SELECT scope FROM scopes WHERE dataset=?",(name,)).fetchone()

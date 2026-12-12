@@ -1,6 +1,7 @@
 """Load the single user configuration and reject unsafe or ambiguous settings."""
 from .errors import ConfigurationError, ConfigurationValidationError
 import json
+from datetime import date, datetime
 import re
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl
@@ -62,8 +63,19 @@ def validate(c):
     if isinstance(c,dict) and isinstance(c.get("scraping"),dict):
         c["scraping"].setdefault("eligibility_minutes",30)
         c["scraping"].setdefault("maximum_automatic_per_day",4)
+        c["scraping"].setdefault("discovered_from",None)
     check(c,schema,"config")
     schedule=c["scraping"]
+    start=schedule["discovered_from"]
+    if start is not None:
+        if c["source"]["adapter"]!="direct_jobs":
+            raise ConfigurationValidationError.issue("scraping.discovered_from requires the direct_jobs adapter")
+        try:
+            parsed=date.fromisoformat(start)
+            if parsed.isoformat()!=start or parsed>datetime.now(ZoneInfo("Asia/Kolkata")).date():
+                raise ValueError()
+        except ValueError:
+            raise ConfigurationValidationError.issue("scraping.discovered_from needs a valid YYYY-MM-DD date through today in IST") from None
     if schedule["eligibility_minutes"]%30 or schedule["eligibility_minutes"]>1440:
         raise ConfigurationValidationError.issue("Eligibility checks require 30–1440 minutes in steps of 30")
     if schedule["maximum_automatic_per_day"] > (48 if c["source"]["api_url"]==SEARCH_API else 4):

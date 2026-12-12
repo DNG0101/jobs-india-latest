@@ -22,6 +22,7 @@
     },
     "eligibility_minutes": {"type": "positive"},
     "maximum_automatic_per_day": {"type": "positive"},
+    "discovered_from": {"type": "placeholder"},
     "interval_minutes": {
       "type": "positive"
     },

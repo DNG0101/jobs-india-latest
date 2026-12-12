@@ -214,7 +214,7 @@ async function unlock(){
   else input.disabled=el('submitPat').disabled=false;
 }
 
-function setupSearchEditor(){
+function setupSearchEditor(dayAt){
   const panel=el('urlPanel'), form=el('urlEditor'), field=el('urlInput'), status=el('urlStatus');
   const configPath='/repos/DNG0101/jobs-india-latest/contents/config.json?ref=main';
   const dispatch='/repos/DNG0101/jobs-india-latest/actions/workflows/search-urls.yml/dispatches';
@@ -257,6 +257,14 @@ function setupSearchEditor(){
     info.textContent=message;
     reportIssue('settings',issue?message:'');
   }
+  const discovery=el('discoverTime'),start=el('discoveredFrom');
+  function syncDiscovery(){
+    el('discoveryDate').hidden=!discovery.checked;
+    start.disabled=!discovery.checked;
+    start.required=discovery.checked;
+    start.max=dayAt(Date.now());
+  }
+  discovery.onchange=syncDiscovery;
   el('closeSettings').onclick=()=>settings.close();
   el('openSettings').onclick=async()=>{
     settings.showModal();
@@ -270,6 +278,9 @@ function setupSearchEditor(){
       el('interval').value=s.interval_minutes/60;
       el('cadence').value=s.eligibility_minutes??30;
       el('daily').value=s.maximum_automatic_per_day??4;
+      discovery.checked=!!s.discovered_from;
+      start.value=s.discovered_from??'';
+      syncDiscovery();
       schedule.hidden=false;settingStatus('');
     }catch{settingStatus('Could not load settings from GitHub.',true);}
     finally{saving=false;}
@@ -278,8 +289,9 @@ function setupSearchEditor(){
     event.preventDefault();
     if(saving || !credential || !schedule.reportValidity())return;
     const changes={enabled:el('automatic').value==='true',interval_minutes:el('interval').valueAsNumber*60,
-      eligibility_minutes:el('cadence').valueAsNumber,maximum_automatic_per_day:el('daily').valueAsNumber};
-    const matches=data=>Object.entries(changes).every(([key,value])=>data.scraping[key]===value);
+      eligibility_minutes:el('cadence').valueAsNumber,maximum_automatic_per_day:el('daily').valueAsNumber,
+      discovered_from:discovery.checked?start.value:null};
+    const matches=data=>Object.entries(changes).every(([key,value])=>(data.scraping[key]??null)===value);
     saving=true;
     for(const input of schedule.elements)input.disabled=true;
     settingStatus('Checking the latest configuration…');
@@ -306,7 +318,7 @@ function setupSearchEditor(){
     }catch(error){
       if(error===401){forget();lock('Sign in again.');return;}
       settingStatus('Could not confirm settings. Check configuration updates and Actions permissions.',true);
-    }finally{saving=false;for(const input of schedule.elements)input.disabled=false;}
+    }finally{saving=false;for(const input of schedule.elements)input.disabled=false;syncDiscovery();}
   };
   function show(data){
     current=data;
@@ -392,12 +404,12 @@ function setupSearchEditor(){
 }
 
 async function startDashboard(){
-  setupSearchEditor();
 const dateFmt = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
 const fullFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'long'});
 const shortFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});
 const timeFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
 const dayAt = ms => dateFmt.format(ms);
+setupSearchEditor(dayAt);
 const text = v => v==null?'':Array.isArray(v)?v.map(text).join(', '):typeof v==='object'?JSON.stringify(v):String(v);
 const dayNumber = day => Date.parse(day+'T00:00:00Z')/86400000;
 let today=dayAt(Date.now()), day=today, model=null, dataset='saved', shown=[], signature='', busy=false, refreshAt=0;
@@ -486,7 +498,7 @@ function eligible(r,now){
   if(r.deadline<=now || r.date>today)return false;
   if(r.dataset!=='saved' && !model.cfg.live_discovery_filter)return true;
   const age=dayNumber(today)-dayNumber(String(r.fields.discovered_on||'').slice(0,10));
-  return age>=0 && age<model.cfg.discovery_days;
+  return age>=0 && ((r.dataset==='live' && r.fixed_discovery===true) || age<model.cfg.discovery_days);
 }
 function safeUrl(value){
   if(typeof value!=='string'||!/^https?:\/\//i.test(value)||/[\u0000-\u0020\\]/.test(value))return null;

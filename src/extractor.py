@@ -60,6 +60,11 @@ def project(rows, config, *, reverse=True):
 def project_response(file, c, batch, faults=None):
     """Stage validated public records; ingestion starts only after full validation."""
     e,d=c["extraction"],c["deduplication"]
+    discovery_start=c["scraping"].get("discovered_from")
+    if discovery_start:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        today=datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
     filters=search_settings(c["source"]["search_url"]) if c["source"]["adapter"]=="remotive" else None
     faults = faults or RecordFaults("live")
     ordinal=0
@@ -84,6 +89,8 @@ def project_response(file, c, batch, faults=None):
             if c["source"]["adapter"]=="direct_jobs":
                 row=direct_job(raw)
                 if row is None:
+                    return
+                if discovery_start and not discovery_start<=row["discovered_on"][:10]<=today:
                     return
                 row["id"]=row.pop("_source_id")
             elif filters is not None:

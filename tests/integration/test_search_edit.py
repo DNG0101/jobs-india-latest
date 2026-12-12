@@ -55,3 +55,14 @@ class SearchEdit(unittest.TestCase):
                     dict(enabled="false"),dict(maximum_source_requests_per_run=2)):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 save(dict(settings,**bad))
+
+    def test_discovery_date_roundtrip_and_validation(self):
+        def save(value):
+            settings=dict(enabled=True,interval_minutes=180,eligibility_minutes=30,
+                          maximum_automatic_per_day=4,discovered_from=value)
+            return json.loads(change(json.dumps(self.cfg),"v",dict(operation="settings",revision="v",settings=json.dumps(settings))))
+        for value in ("2024-02-29",None):
+            self.assertEqual(save(value)["scraping"]["discovered_from"],value)
+        for bad in ("2025-02-29","",True,10,"20260101","01/01/2026","9999-12-31"):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                save(bad)

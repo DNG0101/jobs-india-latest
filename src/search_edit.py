@@ -15,8 +15,9 @@ def change(raw, revision, inputs):
     config = json.loads(raw, object_pairs_hook=unique)
     if inputs.get("operation") == "settings":
         changes=json.loads(inputs["settings"],object_pairs_hook=unique)
-        if not isinstance(changes,dict) or set(changes)!={"enabled","interval_minutes","eligibility_minutes","maximum_automatic_per_day"}:
-            raise ValueError("Expected exactly four schedule fields.")
+        required={"enabled","interval_minutes","eligibility_minutes","maximum_automatic_per_day"}
+        if not isinstance(changes,dict) or set(changes) not in (required,required|{"discovered_from"}):
+            raise ValueError("Expected schedule fields and optional discovered_from.")
         config["scraping"].update(changes)
         result=json.dumps(config, ensure_ascii=False, indent=2, allow_nan=False)+"\n"
         validate(config)

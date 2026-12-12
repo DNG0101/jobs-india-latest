@@ -127,6 +127,8 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
             fields={k:row["fields"][k] for k in cols if k in row["fields"]}
             item=dict(dataset=dataset,serial_number=serial,date=day,first_scraped_at=iso(first),
                       expires_at=iso(end),fields=fields,legacy_slot=bool(row.get("legacy_slot")))
+            if direct and row.get("fixed_discovery") is True:
+                item["fixed_discovery"]=True
             groups.setdefault(day,[]).append(item)
             legacy.append(dict(item,first_scraped_at=first,expires_at=end,first_seen=first,expires=end,day=day,serial=serial))
             flat=fields.copy()

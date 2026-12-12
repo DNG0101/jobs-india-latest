@@ -219,3 +219,34 @@ class AuditRegressions(unittest.TestCase):
         original=self.jobs("A")
         self.jobs("B")
         self.assertEqual(self.jobs("A"),original)
+
+    def test_discovered_from_only_applies_to_new_direct_listings(self):
+        self.cfg["source"].update(adapter="direct_jobs",method="POST",request_body={"location":"India"})
+        self.cfg["extraction"].update(records_path="result.results.*.hits",record_structure="array",
+            previous_clear=False,fields={"title":"title","company":"company_name","location":"locations",
+                                        "discovered_on":"discovered_on","url":"url"})
+        def hit(i,stamp):
+            return dict(id=i,is_blurred=True,discovered_on=stamp,
+                        _formatted=dict(title=str(i),company_name="Example",skills="SQL",locations="India",
+                                        seniority="Junior",job_type="full-time",url=f"https://example.org/jobs/{i}"))
+        def scrape(*hits):
+            return self.observe({"result":{"results":[{"hits":hits}]}})
+        older=hit(1,"2024-02-28 23:59:59")
+        edge=hit(2,"2024-02-29 00:00:00")
+        later=hit(3,"2024-03-01 12:30:00")
+        self.cfg["scraping"]["discovered_from"]="2024-02-29"
+        rows=scrape(older,edge,later,hit(4,"9999-12-30 12:00:00"))
+        self.assertEqual([(r["serial"],r["fields"]["title"]) for r in rows],[(1,"3"),(2,"2")])
+        self.assertTrue(all(r["fixed_discovery"] for r in rows))
+        self.cfg["scraping"]["discovered_from"]=None
+        combined=scrape(older,edge,later)
+        self.assertEqual(combined[:2],rows)
+        self.assertNotIn("fixed_discovery",combined[2])
+        publish(ROOT/"frontend",now=self.now)
+        data=json.loads(Path("dist/records.json").read_text())["live"]["records"]
+        self.assertEqual([r.get("fixed_discovery",False) for r in data],[True,True,False])
+        ledger=Ledger()
+        with closing(ledger.sql) as db:
+            ledger.expire(self.now+TTL)
+            self.assertEqual(db.execute("SELECT count(*) FROM fixed_discovery").fetchone(),(0,))
+            checkpoint.verify(db)
