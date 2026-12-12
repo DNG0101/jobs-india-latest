@@ -27,6 +27,8 @@ The number stays in this browser’s local storage, including after dashboard si
 
 ## Manage browser URLs from the dashboard
 
+Overlapping searches show one copy of each exact listing across all dates. The dashboard, counts, Copy and WhatsApp use the earliest active date and serial number for matching public fields, including the employer URL and discovery time. Known tracking parameters are ignored. Different job links or other field values stay separate. Independent source IDs keep their own expiry and serial numbers in storage, so gaps are possible.
+
 After unlocking, click **Browser URLs**. Close the window with **Close** or Escape. Closing does not cancel a queued update. Open an existing link, paste a new search and click **Add URL**, choose **Edit → Save changes**, or confirm **Delete**. Keep at least one URL. To replace the only URL, use Edit. Each URL must be public and include location, lang and skills.
 
 **Update dashboard configuration** uses the existing Actions write permission. The owner-only workflow validates one change, checks that config.json has not changed, and pushes a normal commit to main. No Contents write permission is needed on the browser token. **Reload** discards the draft and reads main again. If a save is unconfirmed, check **View URL updates** before retrying. Wait for confirmation before using **Scrape now**. Saving alone does not request jobs.

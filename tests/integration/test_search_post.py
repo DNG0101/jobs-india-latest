@@ -143,6 +143,8 @@ class SearchPOST(unittest.TestCase):
         def hit(key):
             fields=dict(title=key,company_name="Example",locations="Worldwide",skills="SQL",
                         seniority="senior",job_type="full-time",url="https://example.org/"+key)
+            if key in ("X","Y"):
+                fields.update(title="C",url="https://example.org/C?"+("utm_source=other" if key=="X" else "job=2"))
             return dict(id=key,is_blurred=True,_formatted=fields,discovered_on=discovered)
 
         def run(urls,groups=None):
@@ -186,3 +188,43 @@ class SearchPOST(unittest.TestCase):
             self.assertFalse(scheduler.load()["partial"])
             self.assertEqual(run([c]),[])
             self.assertEqual(run([c],["C"]),[(4,"C")])
+
+            # Distinct source IDs may carry identical public job details.
+            # Keep identity evidence intact while publishing a single representative.
+            from src.ledger import Ledger, public_counts
+            from contextlib import closing
+            run([c,a],["CX","YC"])
+            publish(frontend=frontend,destination=Path("combined"))
+            root=Path("combined")
+            index=json.loads((root/"data/dates.json").read_text())
+            with closing(Ledger().sql) as db:
+                self.assertEqual(index["counts"],public_counts(db,self.cfg))
+            self.assertEqual(sum(index["counts"].values()),2)
+            for alias in ("jobs.json","direct-jobs.json"):
+                self.assertEqual([r["url"] for r in json.loads((root/alias).read_text())],
+                                 ["https://example.org/C","https://example.org/C?job=2"])
+            rows=json.loads((root/"records.json").read_text())["live"]["records"]
+            self.assertEqual([r["serial_number"] for r in rows],[4,6])
+            partition=json.loads((root/"data"/(index["dates"][0]+".json")).read_text())
+            self.assertEqual([r["serial_number"] for r in partition["records"]],[4,6])
+
+    def test_exact_match_across_dates_keeps_oldest_active_serial(self):
+        from pathlib import Path
+        from src.publisher import publish
+        frontend=Path("frontend").resolve()
+        first=1796169600  # 2 December 2026 UTC
+        fields={"title":"Engineer","company":"Example","url":"https://example.org/job"}
+        def record(start,day,serial):
+            return dict(date=day,serial_number=serial,first_scraped_at=start,
+                        expires_at=start+172800,fields=fields)
+        source=dict(default_dataset="live",partial=False,last_success=None,
+                    saved={"records":[]},live={"records":[record(first+86400,"2026-12-03",1),
+                                                          record(first,"2026-12-02",9)]})
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            for age,day,serial in [(86400,"2026-12-02",9),(172800,"2026-12-03",1)]:
+                target=Path(str(age))
+                publish(frontend=frontend,destination=target,config=self.cfg,source=source,
+                        runtime={"consecutive_failures":0},now=first+age)
+                self.assertEqual(json.loads((target/"data/dates.json").read_text())["counts"],{day:1})
+                rows=json.loads((target/"records.json").read_text())["live"]["records"]
+                self.assertEqual([r["serial_number"] for r in rows],[serial])

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .checkpoint import CHECKOUT
 from .config import load_config
-from .ledger import IST
+from .ledger import IST, public_counts
 from .metrics import observations
 from .validation import scheduler_state
 
@@ -64,8 +64,9 @@ def report():
         state=scheduler_state(json.loads((directory/"scheduler.json").read_bytes()))
         uri=(directory/"ledger.sqlite3").resolve().as_uri()+"?mode=ro"
         with closing(sqlite3.connect(uri,uri=True)) as db:
-            active,today=db.execute("SELECT count(*),count(*) FILTER (WHERE date=?) FROM published_rows WHERE expires_at>?",
-                                    (datetime.fromtimestamp(end,IST).date().isoformat(),int(end))).fetchone()
+            counts=public_counts(db,load_config(),int(end))
+            active=sum(counts.values())
+            today=counts.get(datetime.fromtimestamp(end,IST).date().isoformat(),0)
     execution=env["GITHUB_RUN_ID"]+"."+env["GITHUB_RUN_ATTEMPT"]
     progress=state.get("ingestion_progress",{}).get("live",{})
     if (progress.get("run_id"),progress.get("attempt"))!=(env["GITHUB_RUN_ID"],env["GITHUB_RUN_ATTEMPT"]):

@@ -11,7 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import load_config
-from .ledger import IST, Ledger
+from .ledger import IST, Ledger, public_counts
+from .identity import listing_key
 from .main import SAVED_FIELDS
 from .scheduler import load as scheduler_state
 from .state import TTL
@@ -96,7 +97,12 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
         legacy=[]
         exports=[]
         keys=set()
-        for row in section["records"]:
+        records=section["records"]
+        direct=dataset=="live" and public["live_discovery_filter"]
+        if direct:
+            seen=set()
+            records=sorted(records,key=lambda r:(r["date"],r["serial_number"]))
+        for row in records:
             day,serial,first,end=(row[k] for k in ("date","serial_number","first_scraped_at","expires_at"))
             if type(first) is not int or type(end) is not int or end-first!=TTL or datetime.fromtimestamp(first,IST).date().isoformat()!=day:
                 raise RetentionError()
@@ -107,11 +113,16 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
             if (day,serial) in serials:
                 raise SerialNumberError()
             serials.add((day,serial))
-            counts[day]+=1
             if type(serial) is not int or serial<1 or (day,serial) in keys:
                 raise SerialNumberError()
             if not isinstance(row["fields"],dict):
                 raise PublicationError()
+            if direct:
+                key=listing_key(row["fields"],cols)
+                if key in seen:
+                    continue
+                seen.add(key)
+            counts[day]+=1
             keys.add((day,serial))
             fields={k:row["fields"][k] for k in cols if k in row["fields"]}
             item=dict(dataset=dataset,serial_number=serial,date=day,first_scraped_at=iso(first),
@@ -200,7 +211,7 @@ def publish_checkpoint():
         verify(db)
         ledger.expire(cutoff)
         ledger.save()
-        ledger_counts=dict(db.execute("SELECT date,count(*) FROM published_rows GROUP BY date"))
+        ledger_counts=public_counts(db,cfg)
         if cfg["logging"]["performance_metrics"]:
             identities=db.execute("SELECT count(*) FROM identities").fetchone()[0]
             pages=db.execute("PRAGMA page_count").fetchone()[0]

@@ -62,3 +62,11 @@ def evidence(namespace, identifiers, fields, fingerprint_fields):
     if not (strong or url or fp):
         raise RecordValidationError.issue("insufficient stable identity evidence")
     return [strong or None,url,fp,legacy]
+
+
+def listing_key(fields, columns):
+    """Match the public listing, independent of private IDs and scrape metadata."""
+    visible={name:fields[name] for name in columns if name in fields}
+    if "url" in visible:
+        visible["url"]=canonical_url(visible["url"]) or visible["url"]
+    return digest(visible)

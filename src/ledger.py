@@ -8,7 +8,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from .identity import evidence
+from .identity import evidence, listing_key
 from .state import STATE, TTL, write_json
 
 DB=Path("data/ledger.sqlite3")
@@ -25,6 +25,23 @@ CREATE INDEX active_expiry ON active(expires_at);
 CREATE INDEX active_view ON active(dataset,date,serial_number);
 CREATE TABLE scopes(dataset TEXT PRIMARY KEY,scope TEXT NOT NULL);
 """
+
+
+def public_counts(db, cfg, cutoff=0):
+    """Audit the unique public projection without merging distinct source identities."""
+    counts={}
+    seen=set()
+    direct=cfg["source"]["adapter"]=="direct_jobs"
+    for dataset,day,payload in db.execute(
+            "SELECT dataset,date,fields FROM published_rows WHERE expires_at>? ORDER BY date,serial_number",
+            (cutoff,)):
+        if direct and dataset=="live":
+            key=listing_key(json.loads(payload),cfg["extraction"]["fields"])
+            if key in seen:
+                continue
+            seen.add(key)
+        counts[day]=counts.get(day,0)+1
+    return counts
 
 
 class Ledger:

@@ -12,7 +12,7 @@ from pathlib import Path
 from . import checkpoint, scheduler
 from .config import load_config
 from .errors import ConcurrencyError, PublicationError, ResourceLimitError, StateCorruptionError
-from .ledger import Ledger
+from .ledger import Ledger, public_counts
 from .state import write_json
 from .validation import scheduler_state
 
@@ -56,7 +56,7 @@ def check(post):
     uri=(directory/"ledger.sqlite3").resolve().as_uri()+"?mode=ro"
     with closing(sqlite3.connect(uri,uri=True)) as db:
         checkpoint.verify(db)
-        counts=dict(db.execute("SELECT date,count(*) FROM published_rows GROUP BY date"))
+        counts=public_counts(db,cfg)
     if os.getenv("STAGE")=="success":
         index=json.loads(Path("dist/data/dates.json").read_bytes())
         if counts!=index["counts"] or scheduler.site_digest()!=state["pending_digest"]:
