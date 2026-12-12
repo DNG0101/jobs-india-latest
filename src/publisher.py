@@ -65,6 +65,9 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
         public["browse_link"]="https://remotive.com/remote-jobs?"+urlencode(filters)
     if public["default_dataset"] not in ("live","saved"):
         raise PublicationError("Invalid default dataset")
+    if public["public_feed"]:
+        # The public feed has no blur flag. Never substitute it for direct results.
+        public["default_dataset"]="saved"
     status=dict(publication="published",scraping_enabled=cfg["scraping"]["enabled"],
                 partial=bool(source["partial"]),source_failures=runtime["consecutive_failures"],
                 last_successful_scrape=iso(source["last_success"]) if source["last_success"] is not None else None,
@@ -82,7 +85,8 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     for dataset in ("saved","live"):
         section=source[dataset]
         cols=list(SAVED_FIELDS if dataset=="saved" else cfg["extraction"]["fields"])
-        label="Saved direct jobs" if dataset=="saved" else cfg["application"]["name"]
+        label="Direct employer links" if dataset=="saved" else (
+            "Remotive public feed" if public["public_feed"] else cfg["application"]["name"])
         credit="Remotive" if dataset=="saved" else cfg["source"]["attribution"]
         meta=dict(name=label,attribution=credit,columns=cols)
         public["datasets"][dataset]=meta

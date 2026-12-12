@@ -160,7 +160,7 @@ def process(ledger,live,check_saved):
                 rows=[r["fields"] for r in records]
             write_json("build/"+("direct-jobs.json" if saved else "jobs.json"),rows)
             print(f"{name}: {len(records)} unexpired records")
-        output.update(default_dataset="live",timezone=c["application"]["timezone"],
+        output.update(default_dataset="saved" if src["adapter"]=="remotive" else "live",timezone=c["application"]["timezone"],
                       last_success=s["last_success"],partial=s.get("partial",False),**{k:c[k] for k in ("application","display","pagination","copy")})
         write_json("build/records.json",output)
     if live or ledger.sql.total_changes or s["last_processed"] is None:

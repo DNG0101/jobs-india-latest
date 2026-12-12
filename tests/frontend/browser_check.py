@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as temp:
     cfg["display"]["auto_refresh_seconds"]=5
     cfg["display"]["expiry_check_seconds"]=2
     cfg["extraction"]["fields"]={"title":"title","url":"url"}
-    src=dict(default_dataset="saved",partial=False,last_success=None,
+    src=dict(default_dataset="live",partial=False,last_success=None,
              saved={"records":[row("2026-12-02","23:50:00",2,"Saved","https://example.org/s")]},
              live={"records":[row("2026-12-01","23:59:00",1,"Earlier","https://example.org/e"),
                               row("2026-12-02","22:00:00",1,"Yesterday","https://example.org/y"),
@@ -94,6 +94,8 @@ with tempfile.TemporaryDirectory() as temp:
       check(get('empty').textContent==='No jobs available for today yet.' && get('total').textContent==='0','empty today');
       check(!get('visibilityNote').hidden && get('visibilityNote').textContent.startsWith('1 unexpired saved'), 'discovery window explanation');
       check(days()[0]==='2026-12-03','today first');
+      check(get('source').value==='saved' && !get('rows').textContent.includes('A line'),'never substitute live records');
+      check(get('updateLabel').textContent.includes('direct listing'),'direct timestamp label');
       check(!get('browse').hidden && get('searchLink').href.startsWith('https://remotive.com/remote-jobs?location=India'), 'website search link');
       check(innerWidth<=EXPECTED_WIDTH+32 && document.documentElement.scrollWidth<=innerWidth+2,'responsive viewport width');
       check(get('recentRows').textContent.includes('<strong>టీమ్</strong>') && !get('recentRows').querySelector('strong'),'markup stays text');

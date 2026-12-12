@@ -23,7 +23,7 @@ class Republish(unittest.TestCase):
                 with patch.dict(os.environ, {}, clear=True):
                     self.assertFalse(main(False))
                 public = json.loads(Path("build/records.json").read_text())
-                self.assertEqual(public["default_dataset"], "live")
+                self.assertEqual(public["default_dataset"], "saved" if json.loads(Path("config.json").read_text())["source"]["adapter"]=="remotive" else "live")
                 self.assertEqual(public["saved"]["records"], [])
                 self.assertTrue(Path("data/state.json").is_file())
             finally:
