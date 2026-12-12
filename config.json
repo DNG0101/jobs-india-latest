@@ -120,6 +120,7 @@
     "mobile_responsive": true
   },
   "copy": {
+    "layout": "details",
     "enabled": true,
     "range_selection": true,
     "include_serial_number": true,

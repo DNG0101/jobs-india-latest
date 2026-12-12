@@ -30,9 +30,9 @@ For an intentional immediate refresh on a qualifying main-branch push, start the
 
 ### Copying a serial range
 
-Select a scrape date and enter two inclusive positive whole-number serials within its displayed range. Gaps are skipped. Highlighting and the selection count reflect available records in that dataset and date. Clipboard text uses one line per record, beginning with the stored serial and a period, followed by public column names and values in configured order. Embedded line breaks become spaces. When clipboard permission is denied, the same text is selected for manual copying.
+Select a scrape date and enter two inclusive positive whole-number serials within its displayed range. Gaps are skipped. Highlighting and the selection count reflect available records in that dataset and date. With `copy.layout` set to `details`, each job starts with its original number, followed by one labeled field per line and a blank line between jobs. Choose `compact` for one comma-separated line per job. Both formats omit discovery and scrape timestamps while preserving the dashboard columns. Embedded line breaks become spaces. When clipboard permission is denied, the same text is selected for manual copying.
 
-For a space after a particular field name and colon, set `copy.field_key_value_separators` to an object such as `{"district": ": "}`. Its default is an empty object. Other columns use a colon with no added space.
+For a space after a particular field name and colon, set `copy.field_key_value_separators` to an object such as `{"district": ": "}`. Its default is an empty object. Other columns use a colon with one space in details mode and no added space in compact mode.
 
 ### Watchdog settings
 

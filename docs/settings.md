@@ -134,13 +134,14 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `include_date_heading` | `false` | Fixed | Add a date heading to copied text. |
 | `include_extra_message` | `false` | Fixed | Append an extra message to the copied data. |
 | `include_internal_metadata` | `false` | Fixed | Include internal operational metadata in copied text. |
-| `serial_separator` | `"."` | Fixed | Text immediately after the serial. |
-| `field_separator` | `","` | Fixed | Text between consecutive fields. |
-| `key_value_separator` | `":"` | Fixed | Default text between a field name and its value. |
-| `record_separator` | `"\n"` | Fixed | Separator between copied rows. The JSON newline escape produces one line per record. |
+| `layout` | `"details"` | Editable | Use details for one labeled field per line and a blank line between jobs, or compact for comma-separated rows. Both omit discovery and scrape timestamps. Older configurations default to compact. |
+| `serial_separator` | `"."` | Fixed | Compact mode only. Text immediately after the serial. |
+| `field_separator` | `","` | Fixed | Compact mode only. Text between consecutive fields. |
+| `key_value_separator` | `":"` | Fixed | Compact separator. Details mode adds one space by default. |
+| `record_separator` | `"\n"` | Fixed | Compact separator between copied rows. The JSON newline escape produces one line per record. |
 | `preserve_original_serial_numbers` | `true` | Fixed | Keep serial gaps in copied output. |
 | `skip_expired_records` | `true` | Fixed | Exclude records expired at selection time. |
-| `normalize_embedded_newlines` | `true` | Fixed | Replace embedded line breaks so each record occupies one line. |
+| `normalize_embedded_newlines` | `true` | Fixed | Replace embedded line breaks so each value occupies one line. |
 | `clipboard_fallback` | `true` | Fixed | Offer selectable plain text when browser clipboard access fails. |
 | `field_key_value_separators` | `{}` | Editable | Map a public column to a colon followed by zero to eight spaces, for example {"district":": "}. |
 

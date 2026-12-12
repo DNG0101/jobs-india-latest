@@ -240,6 +240,7 @@
     }
   },
   "copy": {
+    "layout": {"type": "string"},
     "enabled": {
       "type": "bool"
     },

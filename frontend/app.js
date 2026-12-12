@@ -297,22 +297,36 @@ function render(reset=false){
 }
 el('source').onchange=()=>{dataset=el('source').value;day=today;render(true);};
 for(const id of ['first','last'])el(id).oninput=selection;
+function formatCopy(rows, columns, cfg){
+  const c=cfg.copy, details=c.layout==='details';
+  const keys=columns.filter(k=>!['discovered_on','first_scraped_at','scraped_at','scraped_ist'].includes(k));
+  const labels=keys.map(k=>{
+    if(!details)return k;
+    return k.split('_').map(word=>word==='url'?'URL':word.charAt(0).toUpperCase()+word.slice(1)).join(' ');
+  });
+  const lines=rows.map(r=>{
+    const values=keys.map((k,i)=>{
+      const value=text(r.fields[k]).replace(/[\r\n\u2028\u2029]+/g,' ');
+      const sep=Object.hasOwn(c.field_key_value_separators??{},k)
+        ? c.field_key_value_separators[k] : (details?': ':c.key_value_separator);
+      return c.include_column_names?labels[i]+sep+value:value;
+    });
+    if(details){
+      if(c.include_serial_number)values.unshift(cfg.application.record_name+' '+r.serial_number);
+      return values.join('\n');
+    }
+    return (c.include_serial_number?r.serial_number+c.serial_separator:'')+values.join(c.field_separator);
+  });
+  return lines.join(details?'\n\n':c.record_separator);
+}
+
 el('copy').onclick=async()=>{
   if(!model)return;
   const requestedDay=day;render();if(day!==requestedDay)return;
   const c=model.cfg.copy,rows=selected();
   if(!rows.length||!c.enabled)return;
-  const meta=model.cfg.datasets[dataset];
-  const lines=rows.map(r=>{
-    const values=meta.columns.map(k=>{
-      let v=text(r.fields[k]);if(c.normalize_embedded_newlines)v=v.replace(/[\r\n\u2028\u2029]+/g,' ');
-      return c.include_column_names?k+(Object.hasOwn(c.field_key_value_separators??{},k)?c.field_key_value_separators[k]:c.key_value_separator)+v:v;
-    });
-    return (c.include_serial_number?r.serial_number+c.serial_separator:'')+values.join(c.field_separator);
-  });
-  if(c.include_separate_header)lines.unshift(meta.columns.join(c.field_separator));
-  if(c.include_date_heading)lines.unshift(day);
-  const content=lines.join(c.record_separator), revision=selectionRevision;
+  const content=formatCopy(rows,model.cfg.datasets[dataset].columns,model.cfg);
+  const revision=selectionRevision;
   try{await navigator.clipboard.writeText(content);if(revision!==selectionRevision)return;el('feedback').textContent='Copied '+rows.length+' records.';}
   catch{
     if(revision!==selectionRevision || rows.some(r=>!eligible(r,Date.now())))return;

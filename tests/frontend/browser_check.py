@@ -48,7 +48,10 @@ with tempfile.TemporaryDirectory() as temp:
     src["default_dataset"]="live"
     src["saved"]["records"].extend(row("2026-12-03","00:02:00",i,"Job "+str(i),"https://example.org/"+str(i))
                                     for i in range(501,2001))
+    for item in src["saved"]["records"][-2:]:
+        item["fields"].update(company="Example",location="India",skills="Python, SQL",seniority="Senior",job_type="Full-time")
     cfg["application"]["name"]="New snapshot"
+    cfg["copy"]["layout"]="details"
     src["partial"]=True
     src["live"]["records"].append(row("2026-12-03","00:01:00",500,"New job","https://example.org/new"))
     write_json(base/"build/records.json",src)
@@ -131,7 +134,13 @@ with tempfile.TemporaryDirectory() as temp:
         get('source').value='saved';get('source').onchange();
         check(get('total').textContent==='1500' && get('rows').children.length<100,'bounded virtual rows');
         range(1999,2000);await get('copy').onclick();
-        check(copied.startsWith('1999.') && copied.includes('2000.'),'copy offscreen range');
+        const expected=[1999,2000].map(n=>['Job '+n,'Title: Job '+n,'Company: Example','Location: India',
+          'Skills: Python, SQL','Seniority: Senior','Job Type: Full-time','URL: https://example.org/'+n].join('\\n')).join('\\n\\n');
+        check(copied===expected,'offscreen job blocks without dates '+copied);
+        navigator.clipboard.writeText=async()=>{throw Error('denied')};
+        await get('copy').onclick();
+        check(get('fallback').value===expected,'manual copy matches details');
+        navigator.clipboard.writeText=writer;
         get('scroll').scrollTop=get('scroll').scrollHeight;await pause(150);
         check(get('rows').querySelector('[data-serial="2000"]'),'virtual scroll to last record');
         get('source').value='live';get('source').onchange();

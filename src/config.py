@@ -52,6 +52,9 @@ def validate(c):
             check(value[key], child, path+"."+key)
     if isinstance(c,dict) and isinstance(c.get("copy"),dict):
         c["copy"].setdefault("field_key_value_separators", {})
+        c["copy"].setdefault("layout", "compact")
+        if c["copy"]["layout"] not in ("details", "compact"):
+            raise ConfigurationValidationError.issue("copy.layout must be details or compact")
     if isinstance(c,dict) and isinstance(c.get("optimization"),dict):
         c["optimization"].setdefault("minimum_free_disk_mb",128)
     if isinstance(c,dict) and isinstance(c.get("deduplication"),dict):
