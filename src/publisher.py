@@ -57,7 +57,8 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     public.update(default_dataset=source["default_dataset"],datasets={},discovery_days=cfg["extraction"]["discovered_on"])
     public["live_discovery_filter"]=cfg["source"]["adapter"]=="direct_jobs"
     public["public_feed"]=cfg["source"]["adapter"]=="remotive"
-    if public["public_feed"] and cfg["source"]["api_url"]:
+    from .remotive import SEARCH_API
+    if (public["public_feed"] and cfg["source"]["api_url"]) or cfg["source"]["api_url"]==SEARCH_API:
         # Publish only the four public website filters, never API settings.
         from urllib.parse import parse_qsl, urlencode, urlsplit
         filters=[(k,v) for k,v in parse_qsl(urlsplit(cfg["source"]["search_url"]).query)
@@ -72,6 +73,8 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
                 partial=bool(source["partial"]),source_failures=runtime["consecutive_failures"],
                 last_successful_scrape=iso(source["last_success"]) if source["last_success"] is not None else None,
                 interval_minutes=cfg["scraping"]["interval_minutes"])
+    if cfg["source"]["api_url"]==SEARCH_API and not status["last_successful_scrape"]:
+        status["awaiting_search"]=True
     progress=runtime.get("ingestion_progress",{}).get("live",{})
     # Publish only the aggregate count when the latest completed run was all repeats.
     if (runtime.get("last_run") and progress.get("run_id")==runtime["last_run"]
@@ -122,6 +125,8 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
             exports.append(flat)
         compat[dataset]=dict(meta,records=legacy,dates=sorted({d for d,_ in keys}))
         aliases["direct-jobs.json" if dataset=="saved" else "jobs.json"]=exports
+        if dataset=="live" and public["live_discovery_filter"]:
+            aliases["direct-jobs.json"]=exports
     parts={"public_config":public,"status":status}
     dates=sorted(groups,reverse=True)
     for day in dates:

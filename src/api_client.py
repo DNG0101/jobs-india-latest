@@ -3,6 +3,7 @@ from .watchdog import progress as signal_progress
 from .errors import classify
 from urllib.error import HTTPError, URLError
 from .metrics import emit
+from .remotive import SEARCH_API, search_body
 import gzip
 import re
 import http.client
@@ -41,7 +42,7 @@ def provider_deadline(state, url, *, manual=False):
         return 0
     # Four per day is guidance for automation. Every attempt, including
     # an explicit public-feed refresh, must still respect short-term pacing.
-    if manual and url == "https://remotive.com/api/remote-jobs":
+    if manual and url in ("https://remotive.com/api/remote-jobs", SEARCH_API):
         return attempts[-1] + 60
     daily = attempts[-4] + 86400 if len(attempts) >= 4 else 0
     return max(daily, attempts[-1] + 60)
@@ -66,6 +67,10 @@ def fetch_configured(source, limits, decode):
     import time
     from urllib.parse import urlencode
     url=source["api_url"]
+    if url==SEARCH_API:
+        if not source.get("authentication_secret_name"):
+            raise SourceAuthenticationError("Search export needs a service credential")
+        source=dict(source,request_body=search_body(source["search_url"]))
     if source["query_parameters"]:
         url+=("&" if "?" in url else "?")+urlencode(source["query_parameters"])
     headers={**source["headers"],"Accept-Encoding":"gzip, identity","User-Agent":"jobs-india-latest/1.0"}

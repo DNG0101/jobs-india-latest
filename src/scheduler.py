@@ -7,6 +7,7 @@ import os
 import time
 from pathlib import Path
 from .api_client import allow_request, provider_deadline
+from .remotive import SEARCH_API
 from .validation import scheduler_state
 from .config import load_config
 from .state import STATE, write_json
@@ -37,6 +38,9 @@ def decide(c, s, mode, now, run):
         s["initial_enabled_at"] = None
         s["next_eligible"] = None
         return False
+    if c["source"]["authentication_secret_name"] and os.getenv("HAS_SOURCE_CREDENTIAL")=="false":
+        s["next_eligible"]=None
+        return False
     if s["initial_enabled_at"] is None:
         s["initial_enabled_at"] = now
     base = s["last_attempt"]
@@ -50,7 +54,9 @@ def decide(c, s, mode, now, run):
             return False
     if mode not in ("normal","immediate") or s["last_run"]==run or now<max(s["open_until"],s.get("source_retry_at",0)):
         return False
-    manual = mode=="immediate" and c["source"]["method"]=="GET" and c["source"]["adapter"]=="remotive"
+    manual = mode=="immediate" and (
+        (c["source"]["method"]=="GET" and c["source"]["adapter"]=="remotive") or
+        (url==SEARCH_API and c["source"]["adapter"]=="direct_jobs" and c["source"]["method"]=="POST"))
     if (mode=="normal" and now<due) or not allow_request(s,url,now,manual=manual):
         return False
     s.update(last_attempt=now,next_eligible=max(now+span,provider_deadline(s,url)),last_run=run,outstanding_request=True)
@@ -124,6 +130,9 @@ def cli():
         if not ok and args.mode in ("normal","immediate"):
             if not c["scraping"]["enabled"]:
                 reason="Scraping is disabled in config.json"
+            elif c["source"]["authentication_secret_name"] and os.getenv("HAS_SOURCE_CREDENTIAL")=="false":
+                reason="Missing source credential. Set the Actions secret named by source.authentication_secret_name"
+                print("::warning::"+reason)
             elif s["last_run"]==os.environ["GITHUB_RUN_ID"]:
                 reason="This run already reserved a request. Start a new workflow run"
             elif s["pending_publication"] and c["publishing"]["enabled"] and s["publication_failures"]<=c["recovery"]["publication_max_retries"]+1:

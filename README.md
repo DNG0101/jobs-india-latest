@@ -2,7 +2,7 @@
 
 GitHub Actions collects one JSON response per eligible run. GitHub Pages shows the accepted records by their first scrape date in India. Your computer can be switched off. [Open the jobs dashboard](https://dng0101.github.io/jobs-india-latest/)
 
-**Already using DNG0101/jobs-india-latest?** Open **Actions → Jobs scraper timer → Run workflow**, select **main**, choose **normal**, and click **Run workflow**. This checks whether collection is due and publishes changes in the same run. You do not need a second workflow. The supplied configuration currently points to the public Remotive feed and uses a 180-minute interval. Look at the current switch before running. [Open config.json](config.json)
+**Already using DNG0101/jobs-india-latest?** Open **Actions → Jobs scraper timer → Run workflow**, select **main**, choose **normal**, and click **Run workflow**. This checks whether collection is due and publishes changes in the same run. You do not need a second workflow. This installation uses an authenticated search POST with a 180-minute automatic interval. Set up [authorized search access](docs/extraction.md#live-search-setup) before the first collection. Look at the current switch before running. [Open config.json](config.json)
 
 ## 1. Set up a new public repository
 
@@ -20,13 +20,13 @@ On **main**, edit [config.json](config.json). Keep scraping paused while changin
 
 | Setting | What to enter |
 | --- | --- |
-| source.adapter and source.api_url | Use **generic** and the HTTPS endpoint that returns JSON for your dataset. For the supplied **remotive** adapter, the API URL fetches the public feed and **source.search_url** describes the location and skills filter. |
+| source.adapter and source.api_url | Use **generic** and the HTTPS endpoint that returns JSON for your dataset. For the optional **remotive** adapter, the API URL fetches the public feed and **source.search_url** describes the location and skills filter. |
 | source.method, headers, query_parameters, request_body | Select GET with a null body, or POST with the provider's documented JSON body. Put only public negotiation headers and public parameters here. |
 | extraction.records_path and record_structure | For a response shaped like the example below, use **data.jobs** and **array**. A root array uses an empty path. |
 | extraction.fields | Map each public column name to its source path. The order of this object sets the copy order. Include the application URL when the source provides it. |
 | extraction.identity_fields and deduplication | Map a reliable source ID and, when available, the URL. Include those names in **identifier_priority**, ending with **fingerprint**. Choose at least two distinct stable mapped fields for **fingerprint_fields**. |
 | scraping.interval_minutes | Enter a positive multiple of 30. For instance, **60** means hourly eligibility and **360** means every six hours. |
-| source.authentication_secret_name | Leave **null** for the supplied public feed. For a supported bearer-token source, open **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Name it, for example, **SOURCE_FEED_TOKEN**, paste the token as its value, and enter only the secret name in config.json. |
+| source.authentication_secret_name | This search uses **SOURCE_REMOTIVE_EXPORT_TOKEN**. Leave **null** only for anonymous feeds. For a supported bearer-token source, open **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Name it, for example, **SOURCE_FEED_TOKEN**, paste the token as its value, and enter only the secret name in config.json. |
 
 For example, an authorized jobs endpoint might return this response.
 
@@ -66,7 +66,7 @@ For an authorized endpoint returning search hits with employer links, use the [d
 
 1. Commit the configured file with scraping paused. Open **Actions → Jobs scraper timer → Run workflow → main**, choose **validate**, and run. This checks configuration offline. The first eligible request checks the real response structure.
 2. Set **scraping.enabled** to **true** and commit. The config change triggers a normal timer run. Open **Actions** and inspect that run before requesting another.
-3. To start manually, open **Jobs scraper timer → Run workflow** on **main**. Choose **normal** to follow the interval or **immediate** to request collection before the interval elapses. Choose **immediate** for a fresh public feed request even after four attempts that day. It still respects the one-minute gap, server cooldowns, disabled scraping and pending publication. Start a new workflow rather than rerunning a completed job. Check **Source API requests** and **New accepted records** in the summary.
+3. To start manually, open **Jobs scraper timer → Run workflow** on **main**. Choose **normal** to follow the interval or **immediate** to request collection before the interval elapses. Choose **immediate** for an on-demand search. It still respects the one-minute gap, server cooldowns, disabled scraping and pending publication. Start a new workflow rather than rerunning a completed job. Check **Source API requests** and **New accepted records** in the summary.
 4. Open the run's **Summary** and its **heartbeat / publish** job. Compare **source API requests**, **total source records**, **invalid**, **duplicates**, **new accepted**, and the separate **publication status**. A successful scrape can add zero jobs. A completed Pages deployment makes changes visible at **Settings → Pages → Visit site**, normally `https://USERNAME.github.io/REPOSITORY/`.
 
 ## 4. Check what visitors see
@@ -81,7 +81,7 @@ For an authorized endpoint returning search hits with employer links, use the [d
 | Returning jobs | Set `deduplication.allow_expired_jobs_to_reappear` to true to show expired jobs again when the live feed returns them. Each gets a new daily serial and 48 hours. Active duplicates keep their existing deadlines. See **Returning records after expiry** in Actions. Set false for permanent suppression. |
 | Individual expiry | With the scrape-time column visible, compare the row's first scrape time with the same time 48 hours later. The open dashboard hides it at expiry. The backend removes it at cleanup. The last expiry on a historical date removes that button. Today's button stays visible. |
 
-**Which jobs appear?** The default Remotive view shows direct employer links from saved search hits with `is_blurred: true`. Select **Remotive public feed** to see public API listings separately. Public listings do not have that flag and cannot fill the direct view. The live dataset reads one public API response. A reported total of 7,950 with 30 rows in that response gives the collector at most those 30 candidates. The saved Remotive dataset uses the supplied **website/search-response.json** for employer links and applies its discovery window. Its URLs must be present in the supplied data. A saved response is input for eligible processing. Republishing a checkpoint does not import a new response. [Saved and live dataset details](docs/public-dashboard.md)
+**Which jobs appear?** The current live search shows eligible employer URLs from the first response only. The optional legacy public-feed adapter separates saved direct listings from public API results. Public listings do not have that flag and cannot fill the direct view. The live dataset reads one public API response. A reported total of 7,950 with 30 rows in that response gives the collector at most those 30 candidates. The saved Remotive dataset uses the supplied **website/search-response.json** for employer links and applies its discovery window. Its URLs must be present in the supplied data. A saved response is input for eligible processing. Republishing a checkpoint does not import a new response. [Saved and live dataset details](docs/public-dashboard.md)
 
 ## 5. Make changes and recover from failures
 

@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 def search_settings(url):
     parsed = urlsplit(url)
     if (parsed.scheme, parsed.netloc, parsed.path.rstrip("/")) != ("https", "remotive.com", "/remote-jobs"):
-        raise ExtractionError("website/url.txt must contain one Remotive remote-jobs search URL")
+        raise ExtractionError("source.search_url must contain one Remotive remote-jobs search URL")
     query = parse_qs(parsed.query)
     operator = query.get("skillsOperator", ["or"])[0].lower()
     if operator not in {"or", "and"}:
@@ -46,3 +46,26 @@ def collect(payload, location, skills, operator):
         job["skills"] = tags
         jobs.append(job)
     return jobs
+
+
+SEARCH_API = "https://remotive.com/api/v2/jobs/search/"
+
+
+def search_body(url):
+    """Generate one search from public URL filters for an authorized export."""
+    _, _, operator = search_settings(url)
+    query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    if any(len(values) != 1 for values in query.values()):
+        raise ExtractionError("Repeated search parameters are ambiguous")
+    location = query.get("location", [""])[0].strip()
+    language = query.get("lang", [""])[0].strip()
+    skills = list(dict.fromkeys(item.strip() for item in query.get("skills", [""])[0].split(",")
+                                if item.strip()))
+    if not location or not language or not skills:
+        raise ExtractionError("Expected location, lang and skills in source.search_url")
+    facets = [["location_filters:" + location], ["lang:" + language]]
+    tags = ["skills:" + skill for skill in skills]
+    facets.extend([tags] if operator == "or" else [[tag] for tag in tags])
+    params = dict(facetFilters=facets, hitsPerPage=35, page=0, query="", tagFilters="",
+                  skillsOperator=operator, locationMode="open")
+    return dict(requests=[dict(indexName="remotive_unlimited", params=params)], paywallProfile="custom")

@@ -43,7 +43,9 @@ jobs:
           persist-credentials: false
       - name: Validate central configuration
         id: configuration
-        run: python3.12 -m src.safe_run validate
+        run: |
+          python3.12 -m src.safe_run validate
+          python3.12 -c 'from src.config import load_config; print("secret=" + (load_config()["source"]["authentication_secret_name"] or "UNCONFIGURED_SOURCE_SECRET"))' >> "$GITHUB_OUTPUT"
       - name: Test the pipeline
         if: (github.event_name == 'push' && inputs.mode != 'recovery') || inputs.mode == 'test'
         run: |
@@ -62,6 +64,7 @@ jobs:
         if: inputs.mode != 'test' && inputs.mode != 'validate'
         env:
           MODE: ${{ inputs.mode || 'publication' }}
+          HAS_SOURCE_CREDENTIAL: ${{ secrets[steps.configuration.outputs.secret] != '' }}
         run: |
           python3.12 -m src.safe_run checkpoint --restore
           python3.12 -m src.safe_run health pre

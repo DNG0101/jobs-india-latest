@@ -19,6 +19,7 @@ from .saved_jobs import SNAPSHOT, git, read_saved_batch
 from .state import write_json
 from .identity import evidence
 from .ledger import Ledger
+from .remotive import SEARCH_API
 
 SAVED_FIELDS={"title":"title","company":"company_name","location":"locations","skills":"skills","seniority":"seniority","job_type":"job_type","discovered_on":"discovered_on","url":"url"}
 
@@ -60,6 +61,12 @@ def process(ledger,live,check_saved):
         if saved and src["adapter"]!="remotive":
             key=digest(["inactive",src["adapter"]])
         if src["api_url"]:
+            if not saved and src["api_url"]==SEARCH_API:
+                prior=ledger.sql.execute("SELECT scope FROM scopes WHERE dataset='live'").fetchone()
+                if prior!=(key,):
+                    # The last GET timestamp and its match totals do not describe this POST.
+                    s["last_success"]=None
+                    s.get("ingestion_progress",{}).pop("live",None)
             ledger.select_scope(name,key)
         import_saved = live
         revision = None

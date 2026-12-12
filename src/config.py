@@ -7,7 +7,7 @@ from urllib.parse import urlsplit, parse_qsl
 from .validation import contains_private_key, credential_key, CREDENTIAL
 from zoneinfo import ZoneInfo
 from .json_input import parts
-from .remotive import search_settings
+from .remotive import SEARCH_API, search_body, search_settings
 
 
 def unique(pairs):
@@ -98,6 +98,17 @@ def validate(c):
         raise ConfigurationValidationError.issue("source.request_body: expected finite JSON values") from None
     if s["adapter"] not in {"generic","remotive","direct_jobs"} or not s["source_id"]:
         raise ConfigurationValidationError.issue("Invalid adapter or source ID")
+    if url == SEARCH_API:
+        if s["method"]!="POST" or s["adapter"]!="direct_jobs" or s["query_parameters"]:
+            raise ConfigurationValidationError.issue("Search requires direct_jobs, POST and no extra query parameters")
+        if not s["authentication_secret_name"]:
+            raise ConfigurationValidationError.issue("Configure the authorized search export service credential")
+        try:
+            expected=search_body(s["search_url"])
+        except ValueError:
+            raise ConfigurationValidationError.issue("Invalid source.search_url location, language or skills") from None
+        if s["request_body"] is not None and s["request_body"]!=expected:
+            raise ConfigurationValidationError.issue("Leave source.request_body null to derive it from source.search_url")
     if s["adapter"]=="direct_jobs":
         if e["records_path"]!="result.results.*.hits" or e["record_structure"] not in ("auto","array"):
             raise ConfigurationValidationError.issue("direct_jobs requires result.results.*.hits and array records")

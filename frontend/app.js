@@ -55,6 +55,7 @@ async function loadSnapshot(signal) {
 function notice(){
   const s=model?.status, messages=[];
   if(loadError) messages.push(model?'Stale data · Showing the last verified publication. Refresh will retry.':'Could not load a verified publication. Retrying automatically.');
+  if(s?.awaiting_search && !s.source_failures) messages.push('Waiting for the first authorized search response. Check the Jobs scraper timer summary in GitHub Actions.');
   if(s?.source_failures) messages.push('Stale data · The latest source attempt failed.');
   else if(s?.scraping_enabled && s.last_successful_scrape && Date.now()-Date.parse(s.last_successful_scrape)>s.interval_minutes*120000)
     messages.push('Source update overdue.');
@@ -72,6 +73,8 @@ async function refresh(){
       model=next;
       reconcileAt=Date.now()+model.cfg.display.expiry_check_seconds*1000;
       el('source').replaceChildren(...Object.entries(model.cfg.datasets).map(([k,v])=>new Option(v.name,k)));
+      if(model.cfg.live_discovery_filter)dataset='live';
+      el('source').parentElement.hidden=!!model.cfg.live_discovery_filter;
       el('source').value=dataset;el('source').disabled=false;
       signature='';
     }
@@ -273,7 +276,7 @@ function render(reset=false){
   feed.textContent='View Remotive public feed ('+feedCount+')';
   feed.onclick=()=>{el('source').value='live';el('source').onchange();};
   const link=safeUrl(cfg.browse_link);
-  const canBrowse=cfg.public_feed && link?.origin==='https://remotive.com' && link.pathname==='/remote-jobs';
+  const canBrowse=(cfg.public_feed || cfg.live_discovery_filter) && link?.origin==='https://remotive.com' && link.pathname==='/remote-jobs';
   el('browse').hidden=!canBrowse || !!list.length;
   if(canBrowse)el('searchLink').href=link.href;
   else el('searchLink').removeAttribute('href');

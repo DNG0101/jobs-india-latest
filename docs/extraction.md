@@ -73,3 +73,13 @@ The default public Remotive adapter retains attribution and the listing links su
 The adapter reads the hits in a single complete response. Each eligible hit has a boolean is_blurred value of true, a discovered_on timestamp formatted as YYYY-MM-DD HH:MM:SS, and public fields in _formatted including the direct URL. The adapter extracts supplied fields and skips missing or invalid required data. The browser uses the discovery calendar day for visibility. The ledger still assigns expiry from first collection. An ID can be at the hit level or in _formatted. The adapter does not visit job links.
 
 Use **Jobs scraper timer → validate** before enabling collection. The browser search URL alone supplies neither a POST body nor permission to redistribute job details. Keep the public adapter when only the public API is available. [Remotive public API and attribution requirements](https://remotive.com/remote-jobs/api)
+
+## Live search setup
+
+The live source is POST https://remotive.com/api/v2/jobs/search/. Leave request_body null. The client derives location, language, skills and the operator from source.search_url. The configured search requests page zero once with 35 hits. Results from other pages are never implied. It does not substitute the generic public feed or import saved files in direct_jobs mode.
+
+The integration uses the repository's bearer authentication mechanism for an owner-authorized export. Confirm the application accepts a service token and permits those search fields to be republished. This is an integration assumption, not a documented public Remotive token offering. In Settings → Secrets and variables → Actions, create SOURCE_REMOTIVE_EXPORT_TOKEN with the service token from your application. Never use a GitHub token, browser cookie or dummy value. If the service uses a different authentication scheme, the backend contract needs to be matched before use.
+
+Run Jobs scraper timer → immediate. Check Source API requests, HTTP response status, Valid extracted records, Returning records after expiry and Publication status. A missing credential skips the request without using the allowance. A denial stops collection without retries or verification workarounds. No requests are sent to individual job URLs.
+
+Only supplied hits with a boolean true is_blurred and an external _formatted.url qualify. The discovery window on Pages is separate from the 48-hour lifetime. A hit outside the configured calendar window does not appear in the table. The root dashboard, jobs.json and direct-jobs.json now use the same live search dataset. A successful deployment alone does not prove a successful search.

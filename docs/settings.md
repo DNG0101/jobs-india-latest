@@ -27,26 +27,26 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | Setting | Supplied value | Rule | Meaning |
 | --- | --- | --- | --- |
 | `source_id` | `"primary_source"` | Editable | Stable namespace for this source's IDs. Keep it when the same provider continues issuing the same identifiers. |
-| `api_url` | `"https://remotive.com/api/remote-jobs"` | Editable | Credential-free HTTPS JSON endpoint. May be empty when paused. |
-| `method` | `"GET"` | Editable | GET or POST. GET requires a null request body. |
+| `api_url` | `"https://remotive.com/api/v2/jobs/search/"` | Editable | Credential-free HTTPS JSON endpoint. May be empty when paused. |
+| `method` | `"POST"` | Editable | GET or POST. GET requires a null request body. |
 | `headers` | `{"Accept":"application/json"}` | Editable | Public string header map. Allowed names are Accept, Accept-Language and Content-Type. |
 | `query_parameters` | `{}` | Editable | Public query key/value string map appended to the request. |
-| `request_body` | `null` | Editable | JSON object or array for POST, or null. |
-| `authentication_secret_name` | `null` | Editable | Repository Actions secret containing a bearer token. Use null for anonymous access or a name matching SOURCE_[A-Z0-9_]+. |
-| `adapter` | `"remotive"` | Editable | Use generic for your mapping, remotive for the public feed, or direct_jobs for an authorized search response. See [the response contract](extraction.md#direct-job-responses). |
-| `search_url` | `India skills search (see config.json)` | Editable | Remotive browser search URL with location, lang, skills and skillsOperator query options. The adapter applies supported filters locally. |
+| `request_body` | `null` | Editable | For the configured search, null generates the POST body from search_url. Other endpoints accept a JSON body or null. |
+| `authentication_secret_name` | `"SOURCE_REMOTIVE_EXPORT_TOKEN"` | Editable | Repository Actions secret containing a bearer token. Use null for anonymous access or a name matching SOURCE_[A-Z0-9_]+. |
+| `adapter` | `"direct_jobs"` | Editable | Use generic for your mapping, remotive for the public feed, or direct_jobs for an authorized search response. See [the response contract](extraction.md#direct-job-responses). |
+| `search_url` | `India skills search (see config.json)` | Editable | Remotive browser search URL with location, lang, skills and skillsOperator query options. The live search sends these filters in the POST body. The legacy public feed filters locally. |
 | `attribution` | `"Source: Remotive"` | Editable | Public source credit shown on the site. |
 
 ## extraction
 
 | Setting | Supplied value | Rule | Meaning |
 | --- | --- | --- | --- |
-| `records_path` | `"jobs"` | Editable | Path to the record container. Empty selects the root. Dotted paths and JSON Pointer are supported. |
-| `record_structure` | `"auto"` | Editable | auto, array, object or map. Use map to process each object member as a record. |
+| `records_path` | `"result.results.*.hits"` | Editable | Path to the record container. Empty selects the root. Dotted paths and JSON Pointer are supported. |
+| `record_structure` | `"array"` | Editable | auto, array, object or map. Use map to process each object member as a record. |
 | `reverse_source_order` | `true` | Fixed | Process the last received candidate first. |
-| `fields` | `{"title":"title","company":"company_name","location":"candidate_required_location","skills":"skills","job_type":"job_type","url":"url"}` | Editable | Ordered map of public column names to source paths. These values become public. |
+| `fields` | `{"title":"title","company":"company_name","location":"locations","skills":"skills","seniority":"seniority","job_type":"job_type","discovered_on":"discovered_on","url":"url"}` | Editable | Ordered map of public column names to source paths. These values become public. |
 | `identity_fields` | `{"job_id":"id","application_url":"url"}` | Editable | Map of identity names to source paths. Include each mapped identifier in identifier_priority. |
-| `required_fields` | `["title","company"]` | Editable | List of mandatory public column names. Missing required data makes a row invalid. |
+| `required_fields` | `["title","company","url"]` | Editable | List of mandatory public column names. Missing required data makes a row invalid. |
 | `missing_value` | `"N/A"` | Editable | Display placeholder for an absent optional value. Use a string or null. |
 | `skip_invalid_records` | `true` | Editable | Allow a malformed record to be skipped while valid rows continue. |
 | `discovered_on` | `2` | Editable | Saved and direct_jobs discovery window in calendar days. Two includes today and yesterday. Separate from the 48-hour first-scrape lifetime. |
