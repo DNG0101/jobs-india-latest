@@ -74,6 +74,9 @@ with tempfile.TemporaryDirectory() as temp:
     const native=window.fetch.bind(window);
     const account='test-owner-credential';
     let apiChecks=0,dataReads=0,dispatches=0,badRequest=false;
+    const original='https://remotive.com/remote-jobs?location=India&lang=en&skills=sql';
+    const extra=original.replace('sql','python'), edited=original.replace('sql','azure');
+    let urls=[original],writes=0,rev=1;
     let indexRequests=0;
     window.fetch=async(url,args)=>{
       if(typeof url==='string' && url.startsWith('https://api.github.com/')){
@@ -83,6 +86,17 @@ with tempfile.TemporaryDirectory() as temp:
           apiChecks++;
           if(args.headers.Authorization==='Bearer invalid')return {ok:false,status:401};
           return {ok:true,json:async()=>({login:owner?'DNG0101':'Other',id:owner?98210183:1})};
+        }
+        if(url==='https://api.github.com/repos/DNG0101/jobs-india-latest/contents/config.json?ref=main'){
+          if(args.headers.Authorization || args.method!=='GET')badRequest=true;
+          return {ok:true,json:async()=>({sha:String(rev).repeat(40),encoding:'base64',content:btoa(JSON.stringify({source:{search_url:urls}}))})};
+        }
+        if(url==='https://api.github.com/repos/DNG0101/jobs-india-latest/actions/workflows/search-urls.yml/dispatches'){
+          const {ref,inputs}=JSON.parse(args.body);
+          if(!owner || ref!=='main' || args.method!=='POST' || inputs.revision!==String(rev).repeat(40))badRequest=true;
+          if(inputs.operation==='delete')urls.splice(Number(inputs.position),1);
+          else urls[Number(inputs.position)]=inputs.url;
+          rev++;writes++;return {ok:true,status:204};
         }
         dispatches++;
         if(!owner || url!=='https://api.github.com/repos/DNG0101/jobs-india-latest/actions/workflows/timer.yml/dispatches'
@@ -119,6 +133,24 @@ with tempfile.TemporaryDirectory() as temp:
         for(let i=0;i<100 && get('total').textContent!=='1500';i++)await pause(50);
         const vault=localStorage.getItem('jobs-india-latest.owner.v1');
         check(vault && !vault.includes(account) && !get('pat').value,'encrypted local storage');
+        const waitFor=async predicate=>{for(let i=0;i<100 && !predicate();i++)await pause(50);check(predicate(),'URL update timed out '+get('urlStatus').textContent)};
+        get('manageUrls').click();await waitFor(()=>!get('urlEditor').hidden);
+        check(get('urlList').querySelector('a').textContent===original,'read main URLs');
+        const submit=value=>{get('urlInput').value=value;get('saveUrl').click()};
+        submit(original);check(!writes && get('urlStatus').textContent.includes('already'),'duplicate URL blocked');
+        submit(extra);await waitFor(()=>!get('saveUrl').disabled);
+        check(urls.length===2 && urls[1]===extra,'add URL');
+        get('urlList').lastChild.querySelector('button').click();
+        check(get('urlInput').value===extra,'edit prefilled');
+        submit(edited);await waitFor(()=>!get('saveUrl').disabled);
+        check(urls[1]===edited,'replace URL');
+        window.confirm=()=>true;
+        get('urlList').lastChild.querySelector('button:last-child').click();
+        await waitFor(()=>!get('saveUrl').disabled);
+        check(urls.length===1 && urls[0]===original && writes===3,'delete URL');
+        rev++;submit(extra);await waitFor(()=>!get('saveUrl').disabled);
+        check(writes===3 && get('urlStatus').textContent.includes('Reload'),'stale revision blocked');
+        get('manageUrls').click();
         get('scrape').click();get('scrape').click();await pause(60);
         check(dispatches===1 && !badRequest && get('runStatus').textContent.includes('accepted'),'one immediate workflow');
       }else check(apiChecks===1 && !dispatches && dataReads>0,'revalidate on reload');

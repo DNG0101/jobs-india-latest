@@ -101,3 +101,13 @@ class WorkflowContracts(unittest.TestCase):
     def test_runner_budget_exceeds_internal_deadlines(self):
         limits=json.loads(Path("config.json").read_bytes())["recovery"]
         self.assertGreater(self.job["timeout-minutes"]*60,limits["maximum_processing_seconds"]+limits["publication_reserve_seconds"])
+
+    def test_owner_only_url_writer(self):
+        flow=self.flows["search-urls"]
+        self.assertEqual(set(flow["on"]),{"workflow_dispatch"})
+        self.assertEqual(flow["permissions"],{"contents":"write"})
+        self.assertEqual(flow["concurrency"],self.pages["concurrency"])
+        job=flow["jobs"]["update"]
+        self.assertIn("github.actor_id == '98210183'",job["if"])
+        self.assertIn("refs/heads/main",job["if"])
+        self.assertNotIn("${{",job["steps"][-1]["run"])

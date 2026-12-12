@@ -8,7 +8,8 @@ async function github(path, token, body){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),15000);
   try{
-    const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json'};
+    const headers={Accept:'application/vnd.github+json'};
+    if(token)headers.Authorization='Bearer '+token;
     if(body)headers['Content-Type']='application/json';
     const res=await fetch('https://api.github.com'+path,{
       method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,
@@ -134,7 +135,126 @@ async function unlock(){
   else input.disabled=el('submitPat').disabled=false;
 }
 
+function setupSearchEditor(){
+  const panel=el('urlPanel'), form=el('urlEditor'), field=el('urlInput'), status=el('urlStatus');
+  const configPath='/repos/DNG0101/jobs-india-latest/contents/config.json?ref=main';
+  const dispatch='/repos/DNG0101/jobs-india-latest/actions/workflows/search-urls.yml/dispatches';
+  let current=null, editing=null, busy=false;
+  function pending(value){
+    busy=value;
+    for(const control of panel.querySelectorAll('button,textarea'))control.disabled=value;
+  }
+  function select(index){
+    editing=index;
+    field.value=index===null?'':current.urls[index];
+    el('urlLabel').textContent=index===null?'New browser URL':'Edit URL '+(index+1);
+    el('saveUrl').textContent=index===null?'Add URL':'Save changes';
+    el('cancelUrl').hidden=index===null;
+    status.textContent='';
+    if(index!==null)field.focus();
+  }
+  function inspect(value){
+    try{
+      const url=new URL(value), q=url.searchParams;
+      if(!value.startsWith('https://remotive.com/remote-jobs?') || /[\s#\\]/.test(value)
+        || !q.get('location')?.trim() || !q.get('lang')?.trim()
+        || !q.get('skills')?.split(',').some(x=>x.trim())
+        || !['or','and'].includes((q.get('skillsOperator')??'or').toLowerCase()))return false;
+      return [...q.keys()].every(k=>['location','lang','skills','skillsOperator'].includes(k) && q.getAll(k).length===1);
+    }catch{return false;}
+  }
+  async function readConfig(){
+    const file=await github(configPath,null);
+    if(file.encoding!=='base64' || !/^[a-f0-9]{40}$/.test(file.sha))throw Error();
+    const data=Uint8Array.from(atob(file.content),c=>c.charCodeAt(0));
+    const {source}=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
+    const urls=[source.search_url].flat();
+    if(!urls.length || !urls.every(v=>typeof v==='string'))throw Error();
+    return {urls,sha:file.sha};
+  }
+  function show(data){
+    current=data;
+    el('urlList').replaceChildren(...data.urls.map((url,index)=>{
+      const item=document.createElement('li'),link=document.createElement('a'),actions=document.createElement('div');
+      link.textContent=url;
+      if(inspect(url)){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}
+      actions.className='actions';
+      for(const name of ['Edit','Delete']){
+        const button=document.createElement('button');
+        button.textContent=name;
+        button.setAttribute('aria-label',name+' URL '+(index+1));
+        button.onclick=()=>{
+          if(name==='Edit'){select(index);return;}
+          if(data.urls.length===1){status.textContent='Keep at least one URL. Edit this one to replace it.';return;}
+          if(confirm('Delete URL '+(index+1)+' from config.json on main?'))void save('delete',index,'');
+        };
+        actions.append(button);
+      }
+      item.append(link,actions);
+      return item;
+    }));
+    form.hidden=false;
+    select(null);
+  }
+  async function load(){
+    if(busy || !credential)return;
+    pending(true);
+    status.textContent='Reading config.json from GitHub…';
+    try{show(await readConfig());}
+    catch{status.textContent='Unable to read config.json. Check GitHub availability and reload.';}
+    finally{pending(false);}
+  }
+  async function save(operation,index,url){
+    if(busy || !credential || !current)return;
+    const expected=current.urls.slice();
+    if(operation==='delete')expected.splice(index,1);
+    else{
+      if(!inspect(url)){status.textContent='Enter a valid Remotive URL with location, lang, skills and optional skillsOperator.';return;}
+      if(expected.includes(url)){status.textContent='This URL is already in the list.';return;}
+      expected[index]=url;
+    }
+    pending(true);
+    status.textContent='Checking for newer changes…';
+    try{
+      await verifyOwner(credential);
+      const latest=await readConfig();
+      if(latest.sha!==current.sha){status.textContent='The list changed on GitHub. Reload before editing.';return;}
+      if(signingOut)return;
+      await github(dispatch,credential,{ref:'main',inputs:{revision:current.sha,operation,position:String(index),url}});
+      status.textContent='Update queued. Waiting for GitHub to confirm the change…';
+      for(const delay of [2000,4000,6000,8000,10000,15000,15000,20000,20000]){
+        await new Promise(resolve=>setTimeout(resolve,delay));
+        if(signingOut)return;
+        const next=await readConfig();
+        if(next.sha===current.sha)continue;
+        if(JSON.stringify(next.urls)!==JSON.stringify(expected)){
+          status.textContent='A different change was saved. Reload and check the latest list.';return;
+        }
+        show(next);
+        status.textContent='Saved to main. Use Scrape now or wait for the next scheduled scrape.';
+        return;
+      }
+      status.textContent='Update still unconfirmed. View URL updates, then reload the list.';
+    }catch(error){
+      if(error===401){forget();lock('Sign in again.');return;}
+      status.textContent=error===403 || error===404?'Check Actions write permission and GitHub rate limits.':'Update unconfirmed. Check View URL updates before retrying.';
+    }finally{pending(false);}
+  }
+  el('manageUrls').onclick=()=>{
+    panel.hidden=!panel.hidden;
+    el('manageUrls').setAttribute('aria-expanded',String(!panel.hidden));
+    if(!panel.hidden && !field.value)void load();
+  };
+  el('reloadUrls').onclick=load;
+  el('cancelUrl').onclick=()=>select(null);
+  form.onsubmit=event=>{
+    event.preventDefault();
+    void save(editing===null?'add':'edit',editing??current.urls.length,field.value.trim());
+  };
+}
+
 async function startDashboard(){
+  setupSearchEditor();
 const dateFmt = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
 const fullFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'long'});
 const shortFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});

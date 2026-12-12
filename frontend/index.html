@@ -12,9 +12,22 @@
 <p id="loginStatus" role="status"></p>
 </form>
 <main id="dashboard" hidden><header><div><h1 id="title">Latest Job Updates</h1><p id="pub" role="status">Loading publication…</p></div>
-<label>Dataset<select id="source" disabled></select></label><div class="actions"><button id="scrape" type="button">Scrape now</button>
+<label>Dataset<select id="source" disabled></select></label><div class="actions"><button id="manageUrls" type="button" aria-controls="urlPanel" aria-expanded="false">Browser URLs</button>
+<button id="scrape" type="button">Scrape now</button>
 <a href="https://github.com/DNG0101/jobs-india-latest/actions/workflows/timer.yml" rel="noopener noreferrer" target="_blank">View runs</a>
 <button id="logout" type="button">Sign out</button></div></header>
+<section id="urlPanel" class="panel" hidden aria-labelledby="urlTitle">
+<div class="dayhead"><h2 id="urlTitle">Browser URLs</h2><button id="reloadUrls" type="button">Reload</button>
+<a href="https://github.com/DNG0101/jobs-india-latest/actions/workflows/search-urls.yml" target="_blank" rel="noopener noreferrer">View URL updates</a></div>
+<p>Changes are public in config.json on main. Use only Remotive search links with location, lang and skills.</p>
+<ol id="urlList"></ol>
+<form id="urlEditor" hidden>
+<label for="urlInput" id="urlLabel">New browser URL</label>
+<textarea id="urlInput" rows="3" spellcheck="false" required placeholder="https://remotive.com/remote-jobs?location=India&amp;lang=en&amp;skills=python"></textarea>
+<div class="actions"><button type="submit" id="saveUrl">Add URL</button><button type="button" id="cancelUrl" hidden>Cancel</button></div>
+</form>
+<p role="status" id="urlStatus"></p>
+</section>
 <p id="sessionNotice" role="status"></p><p id="runStatus" role="status"></p>
 <p id="alert" role="status" hidden></p>
 <section class="metrics" aria-label="Availability"><div><span id="totalLabel">Total available jobs</span><strong id="total">—</strong><span id="allDates"></span></div><div><span>Available serial range</span><strong id="range">—</strong></div><div><span id="updateLabel">Last successful API scrape · IST</span><strong id="lastUpdate">—</strong></div></section>

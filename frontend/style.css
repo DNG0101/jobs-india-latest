@@ -19,3 +19,13 @@
 #remember,.actions a{color:#405d58;font-size:.875rem}
 #loginStatus{color:#844218}
 #sessionNotice:empty,#runStatus:empty,#loginStatus:empty{display:none}
+#urlPanel{margin-top:1rem}
+#urlList{padding-left:1.6rem}
+#urlList li{padding:.75rem 0;border-top:1px solid var(--edge)}
+#urlList a{display:block;overflow-wrap:anywhere;font-size:.9rem;max-height:8rem;overflow:auto}
+#urlList .actions,#urlEditor{margin-top:.65rem}
+#urlList button{min-height:2.2rem;padding:.35rem .75rem}
+#urlList button:last-child{color:#963d33}
+#urlInput{width:100%;min-height:5rem;resize:vertical;margin:.5rem 0}
+#saveUrl{background:var(--green);color:white}
+#urlStatus{font-weight:600;overflow-wrap:anywhere}
