@@ -21,5 +21,5 @@ jobs:
   heartbeat:
     uses: ./.github/workflows/pages.yml
     with:
-      mode: ${{ inputs.mode || 'normal' }}
+      mode: ${{ inputs.mode || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[scrape-now] ') && 'immediate') || 'normal' }}
     secrets: inherit

@@ -172,3 +172,50 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(rows[0]["fields"]["url"],"https://jobs.example.org/job/4")
         publish(ROOT/"frontend")
         self.assertTrue(json.loads(Path("dist/data/public_config.json").read_text())["live_discovery_filter"])
+
+    def test_return_after_exact_expiry_is_once_with_fresh_serial_and_deadline(self):
+        self.cfg["deduplication"]["allow_expired_jobs_to_reappear"]=True
+        start=1797033600
+        self.now=start
+        original=self.jobs("A")[0]
+        self.now=start+TTL-60
+        self.assertEqual(self.jobs("BA")[0],original)
+        rows=self.jobs("AAA")
+        self.assertEqual([(r["fields"]["title"],r["serial"]) for r in rows],[("B",1),("A",2)])
+        self.assertEqual(rows[-1]["first_scraped_at"],start+TTL)
+        self.assertEqual(rows[-1]["expires_at"],start+2*TTL)
+        progress=scheduler.load()["ingestion_progress"]["live"]
+        self.assertEqual((progress["accepted"],progress["returned"],progress["duplicates"]),(0,1,2))
+        self.assertEqual(self.jobs("A"),rows)
+        with closing(Ledger().sql) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM identities").fetchone(),(2,))
+            checkpoint.verify(db)
+
+    def test_no_live_match_or_saved_replay_cannot_renew(self):
+        self.cfg["deduplication"]["allow_expired_jobs_to_reappear"]=True
+        self.jobs("A")
+        self.now+=TTL
+        self.assertEqual(self.jobs(""),[])
+        ledger=Ledger()
+        with closing(ledger.sql) as db:
+            strong=db.execute("SELECT strong FROM identities").fetchone()[0]
+            result=ledger.accept("saved",(strong,None,None,None),{"title":"A"},self.now,self.now,True,set(),True)
+            self.assertEqual(result,"duplicates")
+            self.assertEqual(list(ledger.rows("saved")),[])
+        self.assertEqual(len(self.jobs("A")),1)
+
+    def test_legacy_config_keeps_permanent_suppression_and_rejects_strings(self):
+        self.cfg["deduplication"].pop("allow_expired_jobs_to_reappear",None)
+        self.jobs("A")
+        self.now+=TTL
+        self.assertEqual(self.jobs("A"),[])
+        self.cfg["deduplication"]["allow_expired_jobs_to_reappear"]="true"
+        with self.assertRaises(ValueError):
+            validate(self.cfg)
+
+    def test_return_policy_never_renews_hidden_unexpired_job(self):
+        self.cfg["deduplication"]["allow_expired_jobs_to_reappear"]=True
+        self.cfg["extraction"]["previous_clear"]=True
+        original=self.jobs("A")
+        self.jobs("B")
+        self.assertEqual(self.jobs("A"),original)

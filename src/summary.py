@@ -25,7 +25,7 @@ def outcomes(env,metrics,progress,state):
     elif metrics.get("timed_out"):
         scrape="TIMED_OUT"
     elif process and process!="0":
-        scrape="PARTIAL_SUCCESS" if progress.get("accepted") or progress.get("updated") else "FAILED"
+        scrape="PARTIAL_SUCCESS" if progress.get("accepted") or progress.get("returned") or progress.get("updated") else "FAILED"
     elif progress.get("invalid") or progress.get("conflicts") or metrics.get("invalid"):
         scrape="PARTIAL_SUCCESS" if progress.get("processed") else "FAILED"
     elif metrics.get("requests"):
@@ -84,6 +84,7 @@ def report():
         "Response size (wire bytes)":metrics.get("response_bytes"),"Total source records":metrics.get("total"),
         "Valid extracted records":valid,"Invalid records":progress.get("invalid",metrics.get("invalid",default)),
         "Duplicate records (including updates)":progress.get("duplicates",0)+progress.get("updated",0) if progress else default,
+        "Returning records after expiry":progress.get("returned",default),
         "New accepted records":progress.get("accepted",default),"Updated existing records":progress.get("updated",default),
         "Committed checkpoints":metrics.get("checkpoints",0),
         "Unprocessed valid candidates":valid-processed if valid is not None and (progress or not valid) else default,

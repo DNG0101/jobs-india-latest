@@ -107,6 +107,9 @@
     "fingerprint_fields": {
       "type": "strings"
     },
+    "allow_expired_jobs_to_reappear": {
+      "type": "bool"
+    },
     "remember_expired_records": {
       "const": true
     },

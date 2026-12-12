@@ -52,6 +52,8 @@ def validate(c):
         c["copy"].setdefault("field_key_value_separators", {})
     if isinstance(c,dict) and isinstance(c.get("optimization"),dict):
         c["optimization"].setdefault("minimum_free_disk_mb",128)
+    if isinstance(c,dict) and isinstance(c.get("deduplication"),dict):
+        c["deduplication"].setdefault("allow_expired_jobs_to_reappear",False)
     check(c,schema,"config")
     if any(not re.fullmatch(r":[ ]{0,8}", sep) for sep in c["copy"]["field_key_value_separators"].values()):
         raise ConfigurationValidationError.issue("Per-field separators must be a colon with optional spaces")

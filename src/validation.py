@@ -53,7 +53,7 @@ def scheduler_state(state):
     for dataset,item in progress.items():
         if not isinstance(item,dict) or item.get("dataset")!=dataset:
             invalid("ingestion_progress.dataset")
-        for key in ("processed","total","accepted","duplicates","invalid","updated","conflicts"):
+        for key in ("processed","total","accepted","returned","duplicates","invalid","updated","conflicts"):
             value=item.get(key,0)
             if type(value) is not int or value<0:
                 invalid("ingestion_progress."+key)

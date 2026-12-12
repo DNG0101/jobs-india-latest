@@ -65,6 +65,7 @@
       "location"
     ],
     "remember_expired_records": true,
+    "allow_expired_jobs_to_reappear": true,
     "identifier_retention": "permanent",
     "update_existing_records": true,
     "refresh_expiry_on_duplicate": false,

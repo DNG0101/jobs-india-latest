@@ -60,6 +60,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `scope` | `"global"` | Fixed | Registry scope across runs, dates and expiry. |
 | `identifier_priority` | `["job_id","application_url","fingerprint"]` | Editable | Ordered identity names. Source IDs first, application_url next if mapped, fingerprint last. |
 | `fingerprint_fields` | `["title","company","location"]` | Editable | Ordered public columns for SHA-256 fallback. Use at least two distinct stable source fields. |
+| `allow_expired_jobs_to_reappear` | `true` | Editable | Allow a new 48-hour listing on a fresh live match after expiry. False keeps lifetime suppression. Older configurations default to false. |
 | `remember_expired_records` | `true` | Fixed | Keep identity evidence after a record expires. |
 | `identifier_retention` | `"permanent"` | Fixed | Duration of identity retention. |
 | `update_existing_records` | `true` | Editable | Permit public-field updates on an existing active identity. |

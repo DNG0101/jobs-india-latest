@@ -190,7 +190,7 @@ class Ledger:
                     return None,False
         return self.sql.execute("INSERT INTO identities(strong) VALUES (?)",(strong,)).lastrowid,True
 
-    def accept(self,name,keys,fields,first,now,update,seen):
+    def accept(self,name,keys,fields,first,now,update,seen,allow_return=False):
         started=time.perf_counter()
         uid,new=self.resolve(keys)
         self.lookup_seconds+=time.perf_counter()-started
@@ -203,7 +203,11 @@ class Ledger:
         if uid in seen:
             return "duplicates"
         payload=json.dumps(fields,ensure_ascii=False,separators=(",",":"))
-        if new:
+        # Cleanup removes expired payloads before the request. A hidden row
+        # still owns its original lifetime. Never renew it or replay saved files.
+        returning=(not new and allow_return and name=="live" and
+                   not self.sql.execute("SELECT 1 FROM active WHERE uid=?",(uid,)).fetchone())
+        if new or returning:
             day=datetime.fromtimestamp(first,IST).date().isoformat()
             last=self.sql.execute("SELECT last FROM counters WHERE date=?",(day,)).fetchone()
             guard=self.sql.execute("SELECT last FROM serial_guard WHERE date=?",(day,)).fetchone()
@@ -222,11 +226,13 @@ class Ledger:
                               fields=CASE WHEN dataset<>? THEN ? ELSE fields END
                               WHERE uid=? AND visible=0 AND expires_at>?""",
                              (name,name,payload,uid,now))
-        if not new and update:
+        if not new and not returning and update:
             changed=self.sql.execute("UPDATE active SET fields=? WHERE uid=? AND dataset=? AND expires_at>? AND fields<>?",
                              (payload,uid,name,now,payload))
 
         seen.add(uid)
+        if returning:
+            return "returned"
         if new:
             return "accepted"
         return "updated" if update and changed.rowcount else "duplicates"

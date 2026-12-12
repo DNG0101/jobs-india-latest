@@ -110,7 +110,9 @@ def process(ledger,live,check_saved):
                     request=src.copy()
                     cache={}
                     scope_hash=digest([src,e,c["deduplication"]])
-                    if src["method"]=="GET" and not src["authentication_secret_name"]:
+                    # A 304 has no rows to evaluate after an individual expiry.
+                    if (src["method"]=="GET" and not src["authentication_secret_name"]
+                            and not c["deduplication"]["allow_expired_jobs_to_reappear"]):
                         if s.get("validator_scope")==scope_hash:
                             cache["previous"]=s.get("validator_tag")
                         request["_conditional"]=cache
