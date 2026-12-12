@@ -20,6 +20,8 @@
     "enabled": {
       "type": "bool"
     },
+    "eligibility_minutes": {"type": "positive"},
+    "maximum_automatic_per_day": {"type": "positive"},
     "interval_minutes": {
       "type": "positive"
     },

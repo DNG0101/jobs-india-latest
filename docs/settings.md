@@ -19,6 +19,8 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | --- | --- | --- | --- |
 | `enabled` | `true` | Editable | Permit eligible source requests. Pausing keeps cleanup and recovery active. |
 | `interval_minutes` | `180` | Editable | Minutes between attempts. Positive multiple of 30. Provider limits take precedence. |
+| `eligibility_minutes` | `30` | Editable | Evaluate automatic collection every 30–1440 minutes in 30-minute steps. Maintenance still runs each heartbeat. |
+| `maximum_automatic_per_day` | `4` | Editable | Rolling 24-hour attempt budget. 1–48 for direct search, 1–4 for the public feed. Manual requests count towards future automatic attempts. |
 | `run_on_initial_setup` | `true` | Editable | Make the first enabled heartbeat eligible immediately. False waits one interval. |
 | `maximum_source_requests_per_run` | `1` | Fixed | Upper bound on source calls per eligible execution. |
 

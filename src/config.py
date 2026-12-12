@@ -59,7 +59,15 @@ def validate(c):
         c["optimization"].setdefault("minimum_free_disk_mb",128)
     if isinstance(c,dict) and isinstance(c.get("deduplication"),dict):
         c["deduplication"].setdefault("allow_expired_jobs_to_reappear",False)
+    if isinstance(c,dict) and isinstance(c.get("scraping"),dict):
+        c["scraping"].setdefault("eligibility_minutes",30)
+        c["scraping"].setdefault("maximum_automatic_per_day",4)
     check(c,schema,"config")
+    schedule=c["scraping"]
+    if schedule["eligibility_minutes"]%30 or schedule["eligibility_minutes"]>1440:
+        raise ConfigurationValidationError.issue("Eligibility checks require 30–1440 minutes in steps of 30")
+    if schedule["maximum_automatic_per_day"] > (48 if c["source"]["api_url"]==SEARCH_API else 4):
+        raise ConfigurationValidationError.issue("Daily limit exceeds supported maximum")
     if any(not re.fullmatch(r":[ ]{0,8}", sep) for sep in c["copy"]["field_key_value_separators"].values()):
         raise ConfigurationValidationError.issue("Per-field separators must be a colon with optional spaces")
     s,e,d=c["source"],c["extraction"],c["deduplication"]

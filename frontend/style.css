@@ -39,3 +39,19 @@ body:has(dialog[open]){overflow:hidden}
 #urlInput{width:100%;min-height:5rem;resize:vertical;margin:.5rem 0}
 #saveUrl{background:var(--green);color:white}
 #urlStatus{font-weight:600;overflow-wrap:anywhere}
+#notifications,#tracking{display:flex;gap:.5rem;align-items:center}
+#issueCount{background:#ae3925;color:white;border-radius:1rem;min-width:1.4rem;font-size:.85rem}
+#tracking{margin-top:1rem}#progress{accent-color:var(--green);width:min(60vw,16rem)}
+#tracking::before{content:"";width:1rem;height:1rem;border:2px solid #aac9c3;border-top-color:var(--green);border-radius:50%;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#tracking::before{animation:none}}
+#scheduleForm label{margin-bottom:.8rem}
+#scheduleForm input,#filterSearch{width:100%}
+#filters{padding:0 0 1rem;align-items:end}
+#filters button[aria-pressed=true],#applyFilter,#saveSchedule{background:var(--green);color:white}
+#choices,#settings{max-width:min(26rem,95vw)}
+#choices .actions{margin:.75rem 0}
+#options{max-height:40vh;overflow:auto;margin-bottom:.8rem}
+#options label{display:flex;align-items:center;padding:.4rem;overflow-wrap:anywhere}
+#options input{width:1.2rem;height:1.2rem;accent-color:var(--green)}
+#issueList li{padding:.5rem 0;overflow-wrap:anywhere}

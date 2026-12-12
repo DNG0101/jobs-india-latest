@@ -9,6 +9,8 @@
   "scraping": {
     "enabled": true,
     "interval_minutes": 180,
+    "eligibility_minutes": 30,
+    "maximum_automatic_per_day": 4,
     "run_on_initial_setup": true,
     "maximum_source_requests_per_run": 1
   },

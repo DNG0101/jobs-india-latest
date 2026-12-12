@@ -43,10 +43,18 @@ def decide(c, s, mode, now, run):
         return False
     if s["initial_enabled_at"] is None:
         s["initial_enabled_at"] = now
+    maximum=cfg.get("maximum_automatic_per_day",4)
+    cadence=cfg.get("eligibility_minutes",30)*60
+    # Use heartbeat slots so a few seconds of runner jitter never skip a check.
+    if mode=="normal" and os.getenv("GITHUB_EVENT_NAME")=="schedule":
+        slot=(now//1800)*1800
+        if slot < s.get("last_check",-cadence)+cadence:
+            return False
+        s["last_check"]=slot
     base = s["last_attempt"]
     due = base+span if base is not None else s["initial_enabled_at"]+(0 if cfg["run_on_initial_setup"] else span)
     url = c["source"]["api_url"]
-    s["next_eligible"] = max(due,s["open_until"],s.get("source_retry_at",0),provider_deadline(s,url))
+    s["next_eligible"] = max(due,s["open_until"],s.get("source_retry_at",0),provider_deadline(s,url,maximum=maximum))
     if s["pending_publication"] and c["publishing"]["enabled"]:
         # Prioritize the original deployment, regular retries and one delayed
         # probe. After that, allow new data to advance the snapshot.
@@ -57,9 +65,9 @@ def decide(c, s, mode, now, run):
     manual = mode=="immediate" and (
         (c["source"]["method"]=="GET" and c["source"]["adapter"]=="remotive") or
         (url==SEARCH_API and c["source"]["adapter"]=="direct_jobs" and c["source"]["method"]=="POST"))
-    if (mode=="normal" and now<due) or not allow_request(s,url,now,manual=manual):
+    if (mode=="normal" and now<due) or not allow_request(s,url,now,manual=manual,maximum=maximum):
         return False
-    s.update(last_attempt=now,next_eligible=max(now+span,provider_deadline(s,url)),last_run=run,outstanding_request=True)
+    s.update(last_attempt=now,next_eligible=max(now+span,provider_deadline(s,url,maximum=maximum)),last_run=run,outstanding_request=True)
     if s["circuit"]=="open":
         s["circuit"]="half_open"
     return True
@@ -142,7 +150,7 @@ def cli():
             elif args.mode=="immediate":
                 reason="Source request spacing or provider limit is active"
             else:
-                reason="Automatic interval or daily budget is active"
+                reason="Automatic check interval, scrape interval or daily budget is active"
             print(reason)
             if os.getenv("GITHUB_STEP_SUMMARY") and c["logging"]["workflow_summary"]:
                 with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:

@@ -50,6 +50,8 @@ with tempfile.TemporaryDirectory() as temp:
                                     for i in range(501,2001))
     for item in src["saved"]["records"][-2:]:
         item["fields"].update(company="Example",location="India",skills="Python, SQL",seniority="Senior",job_type="Full-time")
+    src["saved"]["records"][-3]["fields"].update(seniority="Junior",job_type="Contract")
+    src["saved"]["records"][-2]["fields"]["discovered_on"]="2026-12-03 00:01:00"
     cfg["application"]["name"]="New snapshot"
     cfg["copy"]["layout"]="details"
     src["partial"]=True
@@ -76,7 +78,8 @@ with tempfile.TemporaryDirectory() as temp:
     let apiChecks=0,dataReads=0,dispatches=0,badRequest=false;
     const original='https://remotive.com/remote-jobs?location=India&lang=en&skills=sql';
     const extra=original.replace('sql','python'), edited=original.replace('sql','azure');
-    let urls=[original],writes=0,rev=1;
+    let urls=[original],writes=0,rev=1,jobPolls=0;
+    let scraping={enabled:true,interval_minutes:180,eligibility_minutes:30,maximum_automatic_per_day:4};
     let indexRequests=0;
     window.fetch=async(url,args)=>{
       if(typeof url==='string' && url.startsWith('https://api.github.com/')){
@@ -87,13 +90,21 @@ with tempfile.TemporaryDirectory() as temp:
           if(args.headers.Authorization==='Bearer invalid')return {ok:false,status:401};
           return {ok:true,json:async()=>({login:owner?'DNG0101':'Other',id:owner?98210183:1})};
         }
+        if(url.includes('/actions/runs?'))return {ok:true,json:async()=>({workflow_runs:[
+          {name:'Test failure',id:88,run_number:12,created_at:'2026-12-01T00:00:00Z',conclusion:'failure'}]})};
+        if(url.endsWith('/actions/runs/777/jobs')){
+          const done=++jobPolls>1;
+          return {ok:true,json:async()=>({jobs:[{status:done?'completed':'in_progress',conclusion:done?'success':null,
+            steps:[{status:'completed'},{name:'Record deployment result',status:done?'completed':'in_progress',conclusion:done?'success':null}]}]})};
+        }
         if(url==='https://api.github.com/repos/DNG0101/jobs-india-latest/contents/config.json?ref=main'){
           if(args.headers.Authorization || args.method!=='GET')badRequest=true;
-          return {ok:true,json:async()=>({sha:String(rev).repeat(40),encoding:'base64',content:btoa(JSON.stringify({source:{search_url:urls}}))})};
+          return {ok:true,json:async()=>({sha:String(rev).repeat(40),encoding:'base64',content:btoa(JSON.stringify({source:{search_url:urls},scraping}))})};
         }
         if(url==='https://api.github.com/repos/DNG0101/jobs-india-latest/actions/workflows/search-urls.yml/dispatches'){
           const {ref,inputs}=JSON.parse(args.body);
           if(!owner || ref!=='main' || args.method!=='POST' || inputs.revision!==String(rev).repeat(40))badRequest=true;
+          if(inputs.operation==='settings'){scraping=JSON.parse(inputs.settings);rev++;return {ok:true,status:204};}
           if(inputs.operation==='delete')urls.splice(Number(inputs.position),1);
           else urls[Number(inputs.position)]=inputs.url;
           rev++;writes++;return {ok:true,status:204};
@@ -101,7 +112,7 @@ with tempfile.TemporaryDirectory() as temp:
         dispatches++;
         if(!owner || url!=='https://api.github.com/repos/DNG0101/jobs-india-latest/actions/workflows/timer.yml/dispatches'
           || args.method!=='POST' || args.body!==JSON.stringify({ref:'main',inputs:{mode:'immediate'}}))badRequest=true;
-        return {ok:true,status:204};
+        return {ok:true,status:200,json:async()=>({workflow_run_id:777})};
       }
       if(typeof url==='string' && url.startsWith('./data/')){
         dataReads++;
@@ -153,13 +164,28 @@ with tempfile.TemporaryDirectory() as temp:
         check(writes===3 && get('urlStatus').textContent.includes('Reload'),'stale revision blocked');
         get('closeUrls').click();
         check(!get('urlPanel').open,'close browser URLs');
+        get('notifications').click();check(get('issueList').textContent.includes('Test failure'),'failed run notification');
+        get('closeIssues').click();
+        get('openSettings').click();await waitFor(()=>!get('scheduleForm').hidden);
+        check(get('interval').value==='3' && get('daily').value==='4','load schedule');
+        get('interval').value='6';get('daily').value='3';get('cadence').value='60';get('automatic').value='false';
+        get('saveSchedule').click();await waitFor(()=>!get('saveSchedule').disabled);
+        check(scraping.interval_minutes===360 && scraping.maximum_automatic_per_day===3 && !scraping.enabled &&
+          scraping.eligibility_minutes===60 && get('settingsStatus').textContent.includes('Saved'),'settings commit confirmed');
+        get('closeSettings').click();
         get('scrape').click();get('scrape').click();await pause(60);
         check(dispatches===1 && !badRequest && get('runStatus').textContent.includes('accepted'),'one immediate workflow');
       }else check(apiChecks===1 && !dispatches && dataReads>0,'revalidate on reload');
       check(!get('dashboard').hidden && get('login').hidden,'unlocked');
       if(!sessionStorage.directChecked){
         check(get('source').value==='saved' && get('total').textContent==='1500','eligible direct jobs open automatically');
-        check(get('browse').hidden,'hide search shortcut on populated dates');
+        const until=async predicate=>{for(let i=0;i<225 && !predicate();i++)await pause(50);check(predicate(),'progress timeout '+get('runStatus').textContent)};
+        await until(()=>get('percent').textContent==='50%');
+        check(!get('tracking').hidden && get('scrape').disabled,'visible real progress');
+        stage='old';
+        await until(()=>get('runStatus').textContent.includes('100%') && get('tracking').hidden);
+        check(get('total').textContent==='0','refresh without a user reload');
+        check(!get('browse').hidden,'empty date after refresh');
         sessionStorage.directChecked='yes';location.reload();
       }else{
       check(get('empty').textContent==='No jobs available for today yet.' && get('total').textContent==='0','empty today');
@@ -219,6 +245,19 @@ with tempfile.TemporaryDirectory() as temp:
         counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–500');
         get('source').value='saved';get('source').onchange();
         check(get('total').textContent==='1500' && get('rows').children.length<100,'bounded virtual rows');
+        for(const [key,value] of [['seniority','Senior'],['job_type','Full-time']]){
+          get(key).click();get('uncheckAll').click();
+          get('filterSearch').value=value;get('filterSearch').oninput();
+          get('checkAll').click();get('applyFilter').click();
+          check(get('total').textContent==='2' && get('selection').textContent==='2 selected','filter '+key);
+        }
+        get('sort').value='date_ascending';get('sort').onchange();
+        check(get('rows').firstChild.dataset.serial==='2000','discovery ascending');
+        range(1999,1999);await get('copy').onclick();
+        check(copied.startsWith('Job 1999') && !copied.includes('Job 2000'),'filtered date sort range');
+        get('sort').value='serial_descending';get('sort').onchange();
+        check(get('rows').firstChild.dataset.serial==='2000','serial descending');
+        get('clearFilters').click();check(get('total').textContent==='1500','reset filter');
         range(1999,2000);await get('copy').onclick();
         const expected=[1999,2000].map(n=>['Job '+n,'Title: Job '+n,'Company: Example','Location: India',
           'Skills: Python, SQL','Seniority: Senior','Job Type: Full-time','URL: https://example.org/'+n].join('\\n')).join('\\n\\n');
@@ -282,7 +321,7 @@ with tempfile.TemporaryDirectory() as temp:
         browser = subprocess.Popen(["firefox", "--headless","--width",os.getenv("BROWSER_WIDTH","1280"),"--height","800", "--no-remote", "--profile", profile,
             f"http://127.0.0.1:{server.server_port}/"], env={**os.environ, "MOZ_HEADLESS": "1"})
         try:
-            if not passed.wait(55) or failures:
+            if not passed.wait(90) or failures:
                 raise AssertionError(str(failures) or "Firefox test timed out")
         finally:
             browser.terminate()

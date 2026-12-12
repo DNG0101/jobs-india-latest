@@ -13,6 +13,14 @@ def change(raw, revision, inputs):
     if inputs.get("revision") != revision:
         raise ValueError("Configuration changed. Reload the browser URLs before editing.")
     config = json.loads(raw, object_pairs_hook=unique)
+    if inputs.get("operation") == "settings":
+        changes=json.loads(inputs["settings"],object_pairs_hook=unique)
+        if not isinstance(changes,dict) or set(changes)!={"enabled","interval_minutes","eligibility_minutes","maximum_automatic_per_day"}:
+            raise ValueError("Expected exactly four schedule fields.")
+        config["scraping"].update(changes)
+        result=json.dumps(config, ensure_ascii=False, indent=2, allow_nan=False)+"\n"
+        validate(config)
+        return result
     source = config["source"]
     if source["api_url"] != SEARCH_API or source["request_body"] is not None:
         raise ValueError("This editor requires the URL-driven Remotive search.")

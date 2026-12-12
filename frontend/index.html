@@ -13,9 +13,27 @@
 </form>
 <main id="dashboard" hidden><header><div><h1 id="title">Latest Job Updates</h1><p id="pub" role="status">Loading publication…</p></div>
 <label>Dataset<select id="source" disabled></select></label><div class="actions"><button id="manageUrls" type="button" aria-haspopup="dialog" aria-controls="urlPanel" aria-expanded="false">Browser URLs</button>
+<button id="openSettings" type="button" aria-haspopup="dialog">Settings</button>
+<button id="notifications" type="button" aria-label="Notifications" aria-haspopup="dialog" title="Notifications"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 4H3l2-4zM10 21h4"/></svg><span id="issueCount" hidden></span></button>
 <button id="scrape" type="button">Scrape now</button>
 <a href="https://github.com/DNG0101/jobs-india-latest/actions/workflows/timer.yml" rel="noopener noreferrer" target="_blank">View runs</a>
 <button id="logout" type="button">Sign out</button></div></header>
+<dialog id="settings" class="panel" aria-labelledby="settingsHeading">
+<div class="dialogHead"><h2 id="settingsHeading">Scraping settings</h2><button id="closeSettings" type="button">Close</button></div>
+<form id="scheduleForm" hidden>
+<label>Automatic scraping<select id="automatic"><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
+<label>Scraping interval (hours)<input id="interval" required type="number" step="0.5" min="0.5"></label>
+<label>Check eligibility every (minutes)<input id="cadence" required type="number" min="30" max="1440" step="30"></label>
+<label>Maximum attempts per rolling 24 hours<input id="daily" required type="number" min="1" max="48" step="1"></label>
+<p>GitHub checks in 30-minute steps. Manual scrapes count toward the automatic limit. Keep 4 unless the source permits more. Disabling scraping also pauses manual requests.</p>
+<button id="saveSchedule" type="submit">Save settings</button>
+</form>
+<p id="settingsStatus" role="status"></p>
+<a href="https://github.com/DNG0101/jobs-india-latest/actions/workflows/search-urls.yml" target="_blank" rel="noopener noreferrer">View configuration updates</a></dialog>
+<dialog id="issues" class="panel" aria-labelledby="issuesHeading">
+<div class="dialogHead"><h2 id="issuesHeading">Notifications</h2><button type="button" id="closeIssues">Close</button></div>
+<ul id="issueList"></ul><a href="https://github.com/DNG0101/jobs-india-latest/actions" target="_blank" rel="noopener noreferrer">Open GitHub Actions</a></dialog>
+<div id="tracking" hidden><progress id="progress" aria-label="Workflow steps completed" max="100"></progress><strong id="percent"></strong></div>
 <dialog id="urlPanel" class="panel" aria-labelledby="urlTitle">
 <div class="dialogHead"><h2 id="urlTitle">Browser URLs</h2><button id="closeUrls" type="button" autofocus>Close</button></div>
 <div class="dayhead"><button id="reloadUrls" type="button">Reload</button>
@@ -34,6 +52,14 @@
 <section class="metrics" aria-label="Availability"><div><span id="totalLabel">Total available jobs</span><strong id="total">—</strong><span id="allDates"></span></div><div><span>Available serial range</span><strong id="range">—</strong></div><div><span id="updateLabel">Last successful API scrape · IST</span><strong id="lastUpdate">—</strong></div></section>
 <section class="panel"><div class="dayhead"><h2 id="dateTitle">Records by date</h2><span id="today">Today · IST</span></div>
 <nav id="days" aria-label="Select a scrape date"></nav>
+<div class="actions" id="filters">
+<button id="seniority" type="button">Seniority ▾</button><button id="job_type" type="button">Job type ▾</button>
+<label>Sort by<select id="sort"><option value="serial_ascending">S.No. ↑</option><option value="serial_descending">S.No. ↓</option><option value="date_descending">Discovered on · Newest</option><option value="date_ascending">Discovered on · Oldest</option></select></label>
+<button id="clearFilters" type="button">Reset filters</button><span id="matching"></span></div>
+<dialog id="choices" class="panel" aria-labelledby="filterName"><div class="dialogHead"><h2 id="filterName">Filter</h2><button id="closeChoices">Close</button></div>
+<input id="filterSearch" type="search" placeholder="Search values" aria-label="Search filter values">
+<div class="actions"><button id="checkAll">Select all</button><button id="uncheckAll">Clear</button></div>
+<div id="options"></div><button id="applyFilter">Apply filter</button></dialog>
 <div id="tools"><label>From S.No.<input id="first" type="number" min="1" step="1" inputmode="numeric"></label><label>To S.No.<input id="last" type="number" min="1" step="1" inputmode="numeric"></label>
 <div class="shareActions"><button id="copy" disabled>Copy</button><button id="whatsapp" disabled>WhatsApp</button></div>
 <button id="changeNumber" type="button" hidden>Change number</button><span id="selection" aria-live="polite"></span></div>

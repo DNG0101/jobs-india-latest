@@ -12,6 +12,13 @@ GitHub Actions collects one JSON response per eligible run. GitHub Pages shows t
 
 This prompt only hides the dashboard. The repository, state and published JSON remain public. Review [browser storage risks](docs/security.md) before saving a token. Forks must change the owner ID, login and workflow target in frontend/app.js before using this dashboard.
 
+## Dashboard controls
+
+- **Scrape now** tracks the dispatched GitHub run. The percentage counts completed workflow steps, including skipped steps. It is not a percentage of listings or time. Pages is checked again after deployment. A successful run can leave the job count unchanged.
+- **Settings** loads the current configuration. Set the switch, interval in hours, eligibility check in minutes and rolling attempt limit. Save through the owner-only Actions workflow. Wait for confirmation. The underlying 30-minute workflow still performs maintenance. The switch pauses manual collection too.
+- **Notifications** shows dashboard issues and failures among the last 20 main-branch runs. The list checks GitHub every five minutes while visible and on opening the bell.
+- **Seniority** and **Job type** support multiple values. Clear, search, select values and apply. Both filters apply together. Date buttons show all available records for each date. Copy and WhatsApp use the filtered rows within the original inclusive serial range in the displayed order. **Sort by** reverses serial or discovery order.
+
 ## Share a selected range on WhatsApp
 
 Choose a date and serial range, then click **WhatsApp** beside **Copy**. Enter a 10-digit Indian mobile number or a full number with country code. **Save and open WhatsApp** opens a draft with exactly the Copy text. Review the recipient and message, then press Send in WhatsApp yourself.
@@ -22,7 +29,7 @@ The number stays in this browser’s local storage, including after dashboard si
 
 After unlocking, click **Browser URLs**. Close the window with **Close** or Escape. Closing does not cancel a queued update. Open an existing link, paste a new search and click **Add URL**, choose **Edit → Save changes**, or confirm **Delete**. Keep at least one URL. To replace the only URL, use Edit. Each URL must be public and include location, lang and skills.
 
-**Update browser URLs** uses the existing Actions write permission. The owner-only workflow validates one change, checks that config.json has not changed, and pushes a normal commit to main. No Contents write permission is needed on the browser token. **Reload** discards the draft and reads main again. If a save is unconfirmed, check **View URL updates** before retrying. Wait for confirmation before using **Scrape now**. Saving alone does not request jobs.
+**Update dashboard configuration** uses the existing Actions write permission. The owner-only workflow validates one change, checks that config.json has not changed, and pushes a normal commit to main. No Contents write permission is needed on the browser token. **Reload** discards the draft and reads main again. If a save is unconfirmed, check **View URL updates** before retrying. Wait for confirmation before using **Scrape now**. Saving alone does not request jobs.
 
 ## Combine several Remotive searches
 
@@ -129,7 +136,7 @@ For an authorized endpoint returning search hits with employer links, use the [d
 
 ## GitHub scheduling, storage and cost
 
-The timer wakes at minutes 07 and 37 UTC each hour. GitHub schedules are best effort and can be delayed or dropped. Public repositories can have schedules disabled after 60 days without repository activity. Check the workflow page for **Enable workflow**. Automatic Remotive runs wait if the last four attempts occurred within 24 hours. Manual requests count toward that budget and restart the interval, so they may delay the next automatic collection. [Remotive recommends at most four daily requests](https://github.com/remotive-com/remote-jobs-api#request-rate-limiting). Use manual refresh sparingly. A missed heartbeat never creates a backlog of source requests. [GitHub scheduled events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+The timer wakes at minutes 07 and 37 UTC each hour. GitHub schedules are best effort and can be delayed or dropped. Public repositories can have schedules disabled after 60 days without repository activity. Check the workflow page for **Enable workflow**. By default automatic Remotive runs wait if the last four attempts occurred within 24 hours. Use higher limits only for direct search with explicit source permission. Manual requests count toward that budget and restart the interval, so they may delay the next automatic collection. [Remotive recommends at most four daily requests](https://github.com/remotive-com/remote-jobs-api#request-rate-limiting). Use manual refresh sparingly. A missed heartbeat never creates a backlog of source requests. [GitHub scheduled events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
 The **main** branch holds code and configuration. **scraper-state** holds the SQLite ledger, permanent identity hashes and scheduler in Git. Both branches of a public repository are public. Only frontend files and approved public data go into the Pages artifact. Expiry removes active data while prior commits, downloaded files and cached copies can remain. Losing a runner can lose work after the last confirmed remote checkpoint.
 

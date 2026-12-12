@@ -33,7 +33,7 @@ def retry_at(header, now):
         return 0
 
 
-def provider_deadline(state, url, *, manual=False):
+def provider_deadline(state, url, *, manual=False, maximum=4):
     """Earliest permitted attempt, independent of the configured interval."""
     if urlsplit(url).hostname not in {"www.remotive.com", "remotive.com"}:
         return 0
@@ -44,19 +44,20 @@ def provider_deadline(state, url, *, manual=False):
     # an explicit public-feed refresh, must still respect short-term pacing.
     if manual and url in ("https://remotive.com/api/remote-jobs", SEARCH_API):
         return attempts[-1] + 60
-    daily = attempts[-4] + 86400 if len(attempts) >= 4 else 0
+    daily = attempts[-maximum] + 86400 if len(attempts) >= maximum else 0
     return max(daily, attempts[-1] + 60)
 
 
-def allow_request(state, url, now, *, manual=False):
-    if now < provider_deadline(state, url, manual=manual):
+def allow_request(state, url, now, *, manual=False, maximum=4):
+    if now < provider_deadline(state, url, manual=manual, maximum=maximum):
         return False
     if urlsplit(url).hostname in {"www.remotive.com", "remotive.com"}:
         attempts = state.setdefault("remotive_attempts", [])
         attempts[:] = [stamp for stamp in attempts if now - stamp < 86400]
         attempts.append(now)
-        # Only the most recent four timestamps determine automatic eligibility.
-        del attempts[:-4]
+        # Retain enough history for a later change to the direct search limit.
+        keep = 48 if url == SEARCH_API else 4
+        del attempts[:-keep]
     return True
 
 

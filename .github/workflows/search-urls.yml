@@ -1,4 +1,4 @@
-name: Update browser URLs
+name: Update dashboard configuration
 on:
   workflow_dispatch:
     inputs:
@@ -9,12 +9,16 @@ on:
       operation:
         description: Search list operation
         type: choice
-        options: [add, edit, delete]
+        options: [add, edit, delete, settings]
         required: true
       position:
-        description: Zero-based list position
+        description: Zero-based list position or zero for settings
         type: string
         required: true
+      settings:
+        description: Dashboard schedule settings as JSON
+        type: string
+        required: false
       url:
         description: Public Remotive search URL (empty for delete)
         type: string
@@ -34,12 +38,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: main
-      - name: Validate and commit the search list
+      - name: Validate and commit the configuration
         run: |
           set -euo pipefail
           python3.12 -m src.search_edit
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "Update browser searches from dashboard" -- config.json
+          git commit -m "Update configuration from dashboard" -- config.json
           git push origin HEAD:refs/heads/main
           echo "Updated config.json on main. Use Scrape now or wait for the next eligible run." >> "$GITHUB_STEP_SUMMARY"

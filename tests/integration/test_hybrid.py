@@ -44,3 +44,25 @@ class Hybrid(unittest.TestCase):
             scheduler.finish(self.cfg,self.state,True,t+1)
             scheduler_state(self.state)
         self.assertEqual(self.state["remotive_attempts"],[800,900,1000,1100])
+
+    def test_scheduled_check_slots_and_rolling_limit(self):
+        from unittest.mock import patch
+        self.cfg["scraping"].update(eligibility_minutes=60,interval_minutes=30,maximum_automatic_per_day=2)
+        self.state["remotive_attempts"]=[]
+        with patch.dict("os.environ",{"GITHUB_EVENT_NAME":"schedule"}):
+            self.assertTrue(self.admit(4000,"normal","a"))
+            scheduler.finish(self.cfg,self.state,True,4001)
+            self.assertFalse(self.admit(6000,"normal","b"))
+            self.assertTrue(self.admit(7600,"normal","c"))
+            scheduler.finish(self.cfg,self.state,True,7601)
+            self.assertFalse(self.admit(11200,"normal","d"))
+            self.assertTrue(self.admit(90400,"normal","e"))
+
+    def test_direct_search_budget_can_exceed_four(self):
+        from src.remotive import SEARCH_API
+        self.cfg["source"].update(adapter="direct_jobs",method="POST",api_url=SEARCH_API)
+        self.cfg["scraping"]["maximum_automatic_per_day"]=5
+        self.assertTrue(self.admit(12000,"normal","fifth"))
+        scheduler.finish(self.cfg,self.state,True,12001)
+        scheduler_state(self.state)
+        self.assertFalse(self.admit(24000,"normal","sixth"))

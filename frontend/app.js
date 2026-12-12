@@ -10,13 +10,14 @@ async function github(path, token, body){
   try{
     const headers={Accept:'application/vnd.github+json'};
     if(token)headers.Authorization='Bearer '+token;
+    if(path===workflow)headers['X-GitHub-Api-Version']='2026-03-10';
     if(body)headers['Content-Type']='application/json';
     const res=await fetch('https://api.github.com'+path,{
       method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,
       credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:controller.signal
     });
     if(!res.ok)throw res.status;
-    if(!body)return await res.json();
+    if(!body || (path===workflow && res.status===200))return await res.json();
   }finally{clearTimeout(timer);}
 }
 
@@ -73,25 +74,103 @@ async function verifyOwner(token){
   const user=await github('/user',token);
   if(user?.id!==98210183 || user.login!=='DNG0101')throw 401;
 }
-el('scrape').onclick=async()=>{
-  const button=el('scrape'), status=el('runStatus');
-  if(!credential || button.disabled)return;
-  button.disabled=true;
-  status.textContent='Requesting a manual scrape…';
+const actions='/repos/DNG0101/jobs-india-latest/actions';
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const issues=new Map();
+function reportIssue(key,message){
+  if(message)issues.set(key,message);else issues.delete(key);
+  el('issueCount').hidden=!issues.size;
+  el('issueCount').textContent=issues.size;
+  el('issueList').replaceChildren(...(issues.size?[...issues.values()]:['No recent issues.']).map(message=>{
+    const li=document.createElement('li');li.textContent=message;return li;
+  }));
+}
+let checkingIssues=false;
+async function recentIssues(){
+  if(checkingIssues || signingOut || !credential || document.hidden)return;
+  checkingIssues=true;
   try{
-    await verifyOwner(credential);
-    if(signingOut)return;
-    await github(workflow,credential,{ref:'main',inputs:{mode:'immediate'}});
-    status.textContent='GitHub accepted the request. Check the workflow for results. This page refreshes automatically.';
-    setTimeout(()=>{button.disabled=false;},30000);
+    const data=await github(actions+'/runs?branch=main&per_page=20',credential);
+    for(const key of [...issues.keys()])if(key.startsWith('run:'))issues.delete(key);
+    for(const run of data.workflow_runs){
+      if(['failure','cancelled','timed_out','action_required','startup_failure','stale'].includes(run.conclusion))
+        reportIssue('run:'+run.id,run.name+' #'+run.run_number+' · '+run.conclusion+' · '+new Date(run.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST');
+    }
+    reportIssue('history','');
   }catch(error){
     if(error===401){forget();lock('Sign in again.');return;}
-    status.textContent=error===403 || error===404
-      ? 'Check Actions write access to jobs-india-latest and GitHub rate limits.'
-      : 'Run unconfirmed. Check GitHub Actions before trying again.';
-    button.disabled=false;
+    reportIssue('history','Could not read recent workflow issues. Check GitHub Actions access.');
+  }finally{checkingIssues=false;}
+}
+el('notifications').onclick=()=>{el('issues').showModal();void recentIssues();};
+el('closeIssues').onclick=()=>el('issues').close();
+function setupTracking(refresh,version){
+  const button=el('scrape'),status=el('runStatus'),panel=el('tracking');
+  function progress(n,message){
+    panel.hidden=false;el('percent').textContent=n+'%';el('progress').value=n;status.textContent=message;
   }
-};
+  async function update(before){
+    for(const delay of [0,2000,5000,10000,15000]){
+      if(delay)await wait(delay);
+      if(signingOut)return false;
+      await refresh();
+      if(version() && version()!==before)return true;
+    }
+    return false;
+  }
+  button.onclick=async()=>{
+    if(!credential || button.disabled)return;
+    const before=version();
+    button.disabled=true;
+    reportIssue('manual','');
+    progress(0,'Requesting a manual scrape…');
+    let accepted=false;
+    try{
+      await verifyOwner(credential);
+      if(signingOut)return;
+      const result=await github(workflow,credential,{ref:'main',inputs:{mode:'immediate'}});
+      accepted=true;
+      progress(0,'GitHub accepted the request. Waiting for a runner…');
+      const id=result?.workflow_run_id;
+      if(!Number.isSafeInteger(id))throw Error();
+      for(let attempt=0;attempt<180 && !signingOut;attempt++){
+        await wait(attempt?8000:2500);
+        if(signingOut)return;
+        let data;
+        try{data=await github(actions+'/runs/'+id+'/jobs',credential);}
+        catch(error){if(error===404 && attempt<4)continue;throw error;}
+        const job=data.jobs[0];
+        if(!job)continue;
+        const steps=job.steps??[];
+        const done=steps.filter(step=>step.status==='completed').length;
+        const active=steps.find(step=>step.status==='in_progress');
+        progress(Math.min(99,Math.floor(100*done/Math.max(1,steps.length))),active?.name || 'Waiting for workflow completion…');
+        if(job.status!=='completed')continue;
+        const failed=job.conclusion!=='success';
+        const deployed=steps.some(step=>step.name==='Record deployment result' && step.conclusion==='success');
+        if(failed){
+          const bad=steps.find(step=>step.conclusion==='failure');
+          reportIssue('manual','Manual run #'+id+' · '+job.conclusion+(bad?' · '+bad.name:''));
+        }
+        progress(100,'Workflow steps complete. Checking the published jobs…');
+        const changed=deployed?await update(before):(await refresh(),version()!==before);
+        status.textContent=failed?'Workflow '+job.conclusion+'. Check notifications and View runs.':
+          changed?'100% · Latest published jobs loaded.':deployed?'Workflow complete. Waiting for the new Pages snapshot. Automatic refresh is on.':
+          '100% · No new publication. Check View runs for skipped requests or unchanged jobs.';
+        return;
+      }
+      throw Error();
+    }catch(error){
+      if(error===401){forget();lock('Sign in again.');return;}
+      status.textContent=accepted?'Run accepted. Live progress unavailable. Check View runs. Automatic refresh is on.':
+        error===403 || error===404?'Check Actions write access and rate limits.':'Run unconfirmed. Check View runs before retrying.';
+      reportIssue('manual',status.textContent);
+    }finally{
+      panel.hidden=true;
+      setTimeout(()=>{button.disabled=false;},accepted?3000:0);
+    }
+  };
+}
 async function unlock(){
   const form=el('login'), input=el('pat'), status=el('loginStatus');
   // Refuse cross-origin frames that could conceal the dispatch button.
@@ -167,11 +246,68 @@ function setupSearchEditor(){
     const file=await github(configPath,null);
     if(file.encoding!=='base64' || !/^[a-f0-9]{40}$/.test(file.sha))throw Error();
     const data=Uint8Array.from(atob(file.content),c=>c.charCodeAt(0));
-    const {source}=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
+    const {source,scraping}=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
     const urls=[source.search_url].flat();
     if(!urls.length || !urls.every(v=>typeof v==='string'))throw Error();
-    return {urls,sha:file.sha};
+    return {urls,sha:file.sha,scraping};
   }
+  const settings=el('settings'),schedule=el('scheduleForm'),info=el('settingsStatus');
+  let revision, saving=false;
+  function settingStatus(message,issue=false){
+    info.textContent=message;
+    reportIssue('settings',issue?message:'');
+  }
+  el('closeSettings').onclick=()=>settings.close();
+  el('openSettings').onclick=async()=>{
+    settings.showModal();
+    if(saving)return;
+    saving=true;schedule.hidden=true;
+    settingStatus('Loading settings…');
+    try{
+      const data=await readConfig(),s=data.scraping;
+      revision=data.sha;
+      el('automatic').value=String(s.enabled);
+      el('interval').value=s.interval_minutes/60;
+      el('cadence').value=s.eligibility_minutes??30;
+      el('daily').value=s.maximum_automatic_per_day??4;
+      schedule.hidden=false;settingStatus('');
+    }catch{settingStatus('Could not load settings from GitHub.',true);}
+    finally{saving=false;}
+  };
+  schedule.onsubmit=async event=>{
+    event.preventDefault();
+    if(saving || !credential || !schedule.reportValidity())return;
+    const changes={enabled:el('automatic').value==='true',interval_minutes:el('interval').valueAsNumber*60,
+      eligibility_minutes:el('cadence').valueAsNumber,maximum_automatic_per_day:el('daily').valueAsNumber};
+    const matches=data=>Object.entries(changes).every(([key,value])=>data.scraping[key]===value);
+    saving=true;
+    for(const input of schedule.elements)input.disabled=true;
+    settingStatus('Checking the latest configuration…');
+    try{
+      await verifyOwner(credential);
+      const latest=await readConfig();
+      if(signingOut)return;
+      if(latest.sha!==revision){settingStatus('Configuration changed. Reopen Settings to reload.',true);return;}
+      if(matches(latest)){settingStatus('Settings already saved.');return;}
+      await github(dispatch,credential,{ref:'main',inputs:{revision,operation:'settings',position:'0',settings:JSON.stringify(changes)}});
+      settingStatus('Saving on GitHub…');
+      for(const ms of [2000,4000,6000,8000,10000,15000,20000,20000]){
+        await wait(ms);
+        if(signingOut)return;
+        const next=await readConfig();
+        if(next.sha===revision)continue;
+        if(!matches(next)){settingStatus('Configuration changed. Reopen Settings to reload.',true);return;}
+        revision=next.sha;
+        settingStatus('Saved to config.json on main. Applies on the next run.');
+        el('pub').textContent=changes.enabled?'Automatic scraping enabled':'Scraping paused';
+        return;
+      }
+      settingStatus('Save unconfirmed. Check configuration updates before retrying.',true);
+    }catch(error){
+      if(error===401){forget();lock('Sign in again.');return;}
+      settingStatus('Could not confirm settings. Check configuration updates and Actions permissions.',true);
+    }finally{saving=false;for(const input of schedule.elements)input.disabled=false;}
+  };
   function show(data){
     current=data;
     el('urlList').replaceChildren(...data.urls.map((url,index)=>{
@@ -317,6 +453,8 @@ function notice(){
   if(s?.source_failures) messages.push('Stale data · The latest source attempt failed.');
   else if(s?.scraping_enabled && s.last_successful_scrape && Date.now()-Date.parse(s.last_successful_scrape)>s.interval_minutes*120000)
     messages.push('Source update overdue.');
+  reportIssue('data',messages.join(' '));
+  reportIssue('partial',s?.partial?'Partial source update. Check the latest scraper run.':'');
   el('alert').textContent=messages.join(' ');el('alert').hidden=!messages.length;
 }
 async function refresh(){
@@ -360,11 +498,80 @@ function cell(row,tag,value,url=false){
   else c.textContent=text(value);
   row.append(c);
 }
+const filters=new Map();
+let available=[], filterColumn='', sortOrder='';
+const filterTitles={seniority:'Seniority',job_type:'Job type'};
+const fieldValue=(row,key)=>text(row.fields[key]).trim()||'(Blank)';
+function optionsSearch(){
+  const query=el('filterSearch').value.trim().toLowerCase();
+  for(const label of el('options').children)label.hidden=!label.textContent.toLowerCase().includes(query);
+}
+for(const [key,title] of Object.entries(filterTitles)){
+  el(key).onclick=()=>{
+    filterColumn=key;
+    el('filterName').textContent=title;
+    const values=new Set(available.map(row=>fieldValue(row,key)));
+    const chosen=filters.get(key);
+    el('options').replaceChildren(...[...values].sort((a,b)=>a.localeCompare(b)).map(value=>{
+      const label=document.createElement('label'),box=document.createElement('input');
+      box.type='checkbox';box.value=value;box.checked=!chosen || chosen.has(value);
+      label.append(box,document.createTextNode(value));return label;
+    }));
+    el('filterSearch').value='';
+    el('choices').showModal();
+    el('filterSearch').focus();
+  };
+}
+el('filterSearch').oninput=optionsSearch;
+el('closeChoices').onclick=()=>el('choices').close();
+for(const id of ['checkAll','uncheckAll'])el(id).onclick=()=>{
+  for(const label of el('options').children)if(!label.hidden)label.firstChild.checked=id==='checkAll';
+};
+el('applyFilter').onclick=()=>{
+  const boxes=[...el('options').querySelectorAll('input')];
+  const chosen=boxes.filter(box=>box.checked).map(box=>box.value);
+  if(chosen.length===boxes.length)filters.delete(filterColumn);
+  else filters.set(filterColumn,new Set(chosen));
+  el('choices').close();render(true);
+};
+el('sort').onchange=()=>{sortOrder=el('sort').value;signature='';render();};
+el('clearFilters').onclick=()=>{filters.clear();sortOrder='';render(true);};
+function filterRows(rows,columns,order){
+  available=rows;
+  for(const [key,title] of Object.entries(filterTitles)){
+    const button=el(key);
+    button.hidden=!columns.includes(key);
+    if(button.hidden)filters.delete(key);
+    button.disabled=!rows.length && !filters.has(key);
+    button.setAttribute('aria-pressed',String(filters.has(key)));
+    button.textContent=title+(filters.has(key)?' ('+filters.get(key).size+')':'')+' ▾';
+  }
+  for(const option of el('sort').options)option.disabled=option.value.startsWith('date') && !columns.includes('discovered_on');
+  if(!columns.includes('discovered_on') && sortOrder.startsWith('date'))sortOrder='';
+  el('sort').value=sortOrder||order;
+  const result=filters.size?rows.filter(row=>{
+    for(const [key,values] of filters)if(!values.has(fieldValue(row,key)))return false;
+    return true;
+  }):rows;
+  el('matching').textContent=filters.size?result.length+' of '+rows.length+' shown':'';
+  return result;
+}
+function orderRows(list,order){
+  if(order==='serial_ascending')return list;
+  if(order==='serial_descending')return [...list].reverse();
+  const direction=order==='date_ascending'?1:-1;
+  return [...list].sort((a,b)=>{
+    const left=a.fields.discovered_on,right=b.fields.discovered_on;
+    if(!left || !right)return Number(!left)-Number(!right)||a.serial_number-b.serial_number;
+    return direction*String(left).localeCompare(String(right))||a.serial_number-b.serial_number;
+  });
+}
 function selected(){
   const c=model.cfg.copy,lo=el('first').valueAsNumber,hi=el('last').valueAsNumber;
   if(c.range_selection && (![el('first'),el('last')].every(input=>/^[0-9]+$/.test(input.value))||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<Number(el('first').min)||hi>Number(el('last').max)||lo>hi))return [];
   const now=Date.now();
-  const descending=model.cfg.display.row_order==='serial_descending';
+  if(sortOrder.startsWith('date'))return shown.filter(r=>(!c.range_selection || (r.serial_number>=lo && r.serial_number<=hi)) && eligible(r,now));
+  const descending=(sortOrder||model.cfg.display.row_order)==='serial_descending';
   function boundary(value,after){
     let start=0,end=shown.length;
     while(start<end){
@@ -462,11 +669,12 @@ function render(reset=false){
   if(!byDay.has(day)){day=today;reset=true;el('dateTitle').textContent=fullFmt.format(now);el('today').hidden=false;}
   const days=[...byDay.keys()].sort();
   if(cfg.pagination.date_order==='descending')days.reverse();
-  const list=byDay.get(day);
+  const list=filterRows(byDay.get(day),meta.columns,display.row_order);
   const lo=list[0]?.serial_number,hi=list.at(-1)?.serial_number;
-  shown=display.row_order==='serial_descending'?[...list].reverse():list;
-  const key=JSON.stringify([model.version,dataset,today,day,outsideWindow,feedCount,days.map(d=>[d,byDay.get(d).length]),lo,hi]);
+  shown=orderRows(list,sortOrder||display.row_order);
+  const key=JSON.stringify([model.version,dataset,today,day,list.length,outsideWindow,feedCount,days.map(d=>[d,byDay.get(d).length]),lo,hi]);
   if(!reset && signature===key)return;
+  const fullRange=el('first').value===el('first').min && el('last').value===el('last').max;
   signature=key;
   const noun=cfg.application.record_name_plural.toLocaleLowerCase('en');
   el('title').textContent=cfg.application.name;document.title=cfg.application.name;
@@ -502,7 +710,7 @@ function render(reset=false){
     return tr;
   }
   mountRows(el('rows'),shown,recordRow,cfg.virtualize_after,reset);
-  const priorDay=day===today && !list.length ? days.filter(d=>d<today).sort().at(-1) : null;
+  const priorDay=day===today && !available.length ? days.filter(d=>d<today).sort().at(-1) : null;
   el('recent').hidden=!priorDay;
   el('recentRows').closest('div').onscroll=null;
   el('recentRows').replaceChildren();
@@ -514,7 +722,7 @@ function render(reset=false){
     mountRows(el('recentRows'),previous,recordRow,cfg.virtualize_after,true);
     el('openRecent').onclick=()=>{day=priorDay;render(true);};
   }
-  el('empty').textContent=day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
+  el('empty').textContent=available.length?'No jobs match these filters.':day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
   const note=el('visibilityNote');
   note.textContent=outsideWindow ? outsideWindow+' unexpired saved '+noun+' outside the '+cfg.discovery_days+'-day discovery window. This dataset reads website/search-response.json.' : '';
   if(dataset==='live' && cfg.live_discovery_filter && outsideWindow)
@@ -535,7 +743,7 @@ function render(reset=false){
   feed.onclick=()=>{el('source').value='live';el('source').onchange();};
   const link=safeUrl(cfg.browse_link);
   const canBrowse=(cfg.public_feed || cfg.live_discovery_filter) && link?.origin==='https://remotive.com' && link.pathname==='/remote-jobs';
-  el('browse').hidden=!canBrowse || !!list.length;
+  el('browse').hidden=!canBrowse || !!available.length;
   if(canBrowse)el('searchLink').href=link.href;
   else el('searchLink').removeAttribute('href');
   note.hidden=!!list.length || !note.textContent;
@@ -545,7 +753,7 @@ function render(reset=false){
     const input=el(id);input.parentElement.hidden=!cfg.copy.range_selection;
     const wasDisabled=input.disabled;
     input.min=lo??1;input.max=hi??'';input.disabled=!list.length;
-    if(reset || rangeContext!==dataset+day || !list.length || wasDisabled)input.value=(id==='first'?lo:hi)??'';
+    if(reset || fullRange || rangeContext!==dataset+day || !list.length || wasDisabled)input.value=(id==='first'?lo:hi)??'';
   }
   rangeContext=dataset+day;el('feedback').textContent='';el('fallback').hidden=true;selection();
   const sourceNote=dataset==='saved' ? 'Saved search response · Direct employer links' :
@@ -553,7 +761,7 @@ function render(reset=false){
     cfg.live_discovery_filter ? 'Search response · Direct employer links' : 'One source response per scrape';
   el('credit').textContent=meta.attribution+' · '+sourceNote;
 }
-el('source').onchange=()=>{dataset=el('source').value;day=today;render(true);};
+el('source').onchange=()=>{dataset=el('source').value;day=today;filters.clear();sortOrder='';render(true);};
 for(const id of ['first','last'])el(id).oninput=selection;
 function formatCopy(rows, columns, cfg){
   const c=cfg.copy, details=c.layout==='details';
@@ -674,6 +882,9 @@ el('copy').onclick=async()=>{
   }
 };
 function tick(){render();notice();if(Date.now()>=refreshAt&&!document.hidden)void refresh();}
+setupTracking(refresh,()=>model?.version);
+void recentIssues();
+setInterval(recentIssues,300000);
 render();await refresh();
 // Refresh retries and IST midnight must still run with a long expiry fallback.
 setInterval(()=>{

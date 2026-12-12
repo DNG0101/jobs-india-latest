@@ -43,3 +43,15 @@ class SearchEdit(unittest.TestCase):
                     self.c.replace("remotive.com","example.com"),self.c+"&location=US","javascript:alert(1)"]:
             with self.subTest(url=url), self.assertRaises(ValueError):
                 self.edit("add",1,url)
+
+    def test_schedule_commit_preserves_urls_and_safety(self):
+        settings=dict(enabled=False,interval_minutes=360,eligibility_minutes=60,maximum_automatic_per_day=8)
+        def save(values):
+            return json.loads(change(json.dumps(self.cfg),"v",dict(operation="settings",revision="v",settings=json.dumps(values))))
+        updated=save(settings)
+        self.assertEqual(updated["scraping"],dict(self.cfg["scraping"],**settings))
+        self.assertEqual(updated["source"],self.cfg["source"])
+        for bad in (dict(eligibility_minutes=15),dict(maximum_automatic_per_day=49),dict(interval_minutes=50),
+                    dict(enabled="false"),dict(maximum_source_requests_per_run=2)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                save(dict(settings,**bad))

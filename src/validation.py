@@ -88,8 +88,10 @@ def scheduler_state(state):
         invalid("circuit")
     if not isinstance(state.get("remotive_attempts"),list) or any(type(n) is not int or n<0 for n in state["remotive_attempts"]):
         invalid("remotive_attempts")
+    if "last_check" in state and (type(state["last_check"]) is not int or state["last_check"]<0):
+        invalid("last_check")
     attempts = state["remotive_attempts"]
-    if len(attempts)>4 or attempts!=sorted(set(attempts)):
+    if len(attempts)>48 or any(b-a<60 for a,b in zip(attempts,attempts[1:])) or attempts!=sorted(set(attempts)):
         invalid("remotive_attempts")
     for key in ("published_digest","pending_digest"):
         if key not in state or state[key] is not None and not (isinstance(state[key],str) and re.fullmatch("[0-9a-f]{64}",state[key])):
