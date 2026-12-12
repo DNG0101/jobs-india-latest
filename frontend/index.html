@@ -52,10 +52,8 @@
 <section class="metrics" aria-label="Availability"><div><span id="totalLabel">Total available jobs</span><strong id="total">—</strong><span id="allDates"></span></div><div><span>Available serial range</span><strong id="range">—</strong></div><div><span id="updateLabel">Last successful API scrape · IST</span><strong id="lastUpdate">—</strong></div></section>
 <section class="panel"><div class="dayhead"><h2 id="dateTitle">Records by date</h2><span id="today">Today · IST</span></div>
 <nav id="days" aria-label="Select a scrape date"></nav>
-<div class="actions" id="filters">
-<button id="seniority" type="button">Seniority ▾</button><button id="job_type" type="button">Job type ▾</button>
-<label>Sort by<select id="sort"><option value="serial_ascending">S.No. ↑</option><option value="serial_descending">S.No. ↓</option><option value="date_descending">Discovered on · Newest</option><option value="date_ascending">Discovered on · Oldest</option></select></label>
-<button id="clearFilters" type="button">Reset filters</button><span id="matching"></span></div>
+<div class="actions" id="filters" hidden>
+<button id="clearFilters" type="button">Reset filters and sorting</button><span id="matching" role="status"></span></div>
 <dialog id="choices" class="panel" aria-labelledby="filterName"><div class="dialogHead"><h2 id="filterName">Filter</h2><button id="closeChoices">Close</button></div>
 <input id="filterSearch" type="search" placeholder="Search values" aria-label="Search filter values">
 <div class="actions"><button id="checkAll">Select all</button><button id="uncheckAll">Clear</button></div>

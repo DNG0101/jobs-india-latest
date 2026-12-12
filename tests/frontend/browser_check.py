@@ -245,17 +245,28 @@ with tempfile.TemporaryDirectory() as temp:
         counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–500');
         get('source').value='saved';get('source').onchange();
         check(get('total').textContent==='1500' && get('rows').children.length<100,'bounded virtual rows');
+        for(const id of ['seniority','job_type','sort-serial','sort-date']){
+          check(get(id).closest('thead')===get('head') && get(id).closest('th').scope==='col','control in column heading '+id);
+        }
+        get('seniority').click();get('uncheckAll').click();get('applyFilter').click();
+        check(!get('scroll').hidden && get('rows').children.length===0 && get('copy').disabled,'empty filter keeps column controls');
+        get('seniority').click();get('checkAll').click();get('applyFilter').click();
+        check(get('total').textContent==='1500','restore via header');
         for(const [key,value] of [['seniority','Senior'],['job_type','Full-time']]){
           get(key).click();get('uncheckAll').click();
           get('filterSearch').value=value;get('filterSearch').oninput();
           get('checkAll').click();get('applyFilter').click();
           check(get('total').textContent==='2' && get('selection').textContent==='2 selected','filter '+key);
         }
-        get('sort').value='date_ascending';get('sort').onchange();
+        get('sort-date').click();
+        check(get('sort-date').parentElement.getAttribute('aria-sort')==='descending' && get('rows').firstChild.dataset.serial==='1999','newest first');
+        get('sort-date').click();
         check(get('rows').firstChild.dataset.serial==='2000','discovery ascending');
         range(1999,1999);await get('copy').onclick();
         check(copied.startsWith('Job 1999') && !copied.includes('Job 2000'),'filtered date sort range');
-        get('sort').value='serial_descending';get('sort').onchange();
+        get('sort-serial').click();
+        check(get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending' && get('rows').firstChild.dataset.serial==='1999','serial ascending');
+        get('sort-serial').click();
         check(get('rows').firstChild.dataset.serial==='2000','serial descending');
         get('clearFilters').click();check(get('total').textContent==='1500','reset filter');
         range(1999,2000);await get('copy').onclick();

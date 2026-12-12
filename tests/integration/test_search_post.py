@@ -138,10 +138,12 @@ class SearchPOST(unittest.TestCase):
         self.source["authentication_secret_name"]=None
         self.cfg["extraction"]["previous_clear"]=True
 
+        # Repeated hits must carry the same discovery time across second boundaries.
+        discovered=datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
         def hit(key):
             fields=dict(title=key,company_name="Example",locations="Worldwide",skills="SQL",
                         seniority="senior",job_type="full-time",url="https://example.org/"+key)
-            return dict(id=key,is_blurred=True,_formatted=fields,discovered_on=datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"))
+            return dict(id=key,is_blurred=True,_formatted=fields,discovered_on=discovered)
 
         def run(urls,groups=None):
             self.source["search_url"]=urls

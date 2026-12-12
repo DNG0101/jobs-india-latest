@@ -48,7 +48,11 @@ body:has(dialog[open]){overflow:hidden}
 #scheduleForm label{margin-bottom:.8rem}
 #scheduleForm input,#filterSearch{width:100%}
 #filters{padding:0 0 1rem;align-items:end}
-#filters button[aria-pressed=true],#applyFilter,#saveSchedule{background:var(--green);color:white}
+th:has(.columnAction){padding:.35rem .45rem;vertical-align:middle}
+.columnAction{background:transparent;border-color:transparent;font-weight:700;min-height:2.5rem;padding:.35rem .5rem;text-align:left;white-space:nowrap}
+.columnAction:hover,.columnAction:focus-visible{background:#d4e6df;border-color:#91bbae}
+th[aria-sort] .columnAction{color:var(--green);background:#d4e6df}
+.columnAction[aria-pressed=true],#applyFilter,#saveSchedule{background:var(--green);color:white}
 #choices,#settings{max-width:min(26rem,95vw)}
 #choices .actions{margin:.75rem 0}
 #options{max-height:40vh;overflow:auto;margin-bottom:.8rem}

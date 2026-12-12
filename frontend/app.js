@@ -506,21 +506,67 @@ function optionsSearch(){
   const query=el('filterSearch').value.trim().toLowerCase();
   for(const label of el('options').children)label.hidden=!label.textContent.toLowerCase().includes(query);
 }
-for(const [key,title] of Object.entries(filterTitles)){
-  el(key).onclick=()=>{
-    filterColumn=key;
-    el('filterName').textContent=title;
-    const values=new Set(available.map(row=>fieldValue(row,key)));
-    const chosen=filters.get(key);
-    el('options').replaceChildren(...[...values].sort((a,b)=>a.localeCompare(b)).map(value=>{
-      const label=document.createElement('label'),box=document.createElement('input');
-      box.type='checkbox';box.value=value;box.checked=!chosen || chosen.has(value);
-      label.append(box,document.createTextNode(value));return label;
-    }));
-    el('filterSearch').value='';
-    el('choices').showModal();
-    el('filterSearch').focus();
-  };
+function tableHead(meta,display,interactive){
+  const row=document.createElement('tr');
+  function heading(key,title,sortKey){
+    const th=document.createElement('th');
+    th.scope='col';
+    row.append(th);
+    if(!interactive || (!sortKey && !Object.hasOwn(filterTitles,key))){
+      th.textContent=title;return;
+    }
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='columnAction';
+    th.append(button);
+    if(sortKey){
+      const order=sortOrder||display.row_order;
+      const active=order.startsWith(sortKey+'_');
+      const descending=order.endsWith('_descending');
+      const next=active?(descending?'ascending':'descending'):(sortKey==='date'?'descending':'ascending');
+      if(active)th.setAttribute('aria-sort',descending?'descending':'ascending');
+      button.id='sort-'+sortKey;
+      button.textContent=title+' '+(active?(descending?'↓':'↑'):'↕');
+      button.title='Sort '+title+' '+next;
+      button.setAttribute('aria-label',button.title);
+      button.onclick=()=>{
+        sortOrder=sortKey+'_'+next;
+        signature='';
+        render();
+        el(button.id).focus({preventScroll:true});
+      };
+    }else{
+      const selected=filters.get(key);
+      button.id=key;
+      button.textContent=title+(selected?' ('+selected.size+')':'')+' ▾';
+      button.title='Filter '+title;
+      button.setAttribute('aria-haspopup','dialog');
+      button.setAttribute('aria-pressed',String(!!selected));
+      button.onclick=()=>openFilter(key,title);
+    }
+  }
+  if(display.show_serial_number)heading(null,'S.No.','serial');
+  for(const col of meta.columns){
+    if(col==='discovered_on')heading(col,'Discovered on','date');
+    else heading(col,Object.hasOwn(filterTitles,col)?filterTitles[col]:col.replaceAll('_',' '));
+  }
+  if(display.show_scraped_time)heading(null,'Scraped · IST');
+  if(display.show_expiry_time)heading(null,'Expires · IST');
+  return row;
+}
+function openFilter(key,title){
+  filterColumn=key;
+  el('filterName').textContent=title;
+  const values=new Set(available.map(row=>fieldValue(row,key)));
+  const chosen=filters.get(key);
+  el('options').replaceChildren(...[...values].sort((a,b)=>a.localeCompare(b)).map(value=>{
+    const label=document.createElement('label'),box=document.createElement('input');
+    box.type='checkbox';box.value=value;box.checked=!chosen || chosen.has(value);
+    label.append(box,document.createTextNode(value));return label;
+  }));
+  el('filterSearch').value='';
+  el('choices').showModal();
+  el('filterSearch').focus();
 }
 el('filterSearch').oninput=optionsSearch;
 el('closeChoices').onclick=()=>el('choices').close();
@@ -533,22 +579,14 @@ el('applyFilter').onclick=()=>{
   if(chosen.length===boxes.length)filters.delete(filterColumn);
   else filters.set(filterColumn,new Set(chosen));
   el('choices').close();render(true);
+  el(filterColumn)?.focus({preventScroll:true});
 };
-el('sort').onchange=()=>{sortOrder=el('sort').value;signature='';render();};
 el('clearFilters').onclick=()=>{filters.clear();sortOrder='';render(true);};
-function filterRows(rows,columns,order){
+function filterRows(rows,columns){
   available=rows;
-  for(const [key,title] of Object.entries(filterTitles)){
-    const button=el(key);
-    button.hidden=!columns.includes(key);
-    if(button.hidden)filters.delete(key);
-    button.disabled=!rows.length && !filters.has(key);
-    button.setAttribute('aria-pressed',String(filters.has(key)));
-    button.textContent=title+(filters.has(key)?' ('+filters.get(key).size+')':'')+' ▾';
-  }
-  for(const option of el('sort').options)option.disabled=option.value.startsWith('date') && !columns.includes('discovered_on');
+  for(const key of filters.keys())if(!columns.includes(key))filters.delete(key);
   if(!columns.includes('discovered_on') && sortOrder.startsWith('date'))sortOrder='';
-  el('sort').value=sortOrder||order;
+  el('filters').hidden=!filters.size && !sortOrder;
   const result=filters.size?rows.filter(row=>{
     for(const [key,values] of filters)if(!values.has(fieldValue(row,key)))return false;
     return true;
@@ -669,7 +707,7 @@ function render(reset=false){
   if(!byDay.has(day)){day=today;reset=true;el('dateTitle').textContent=fullFmt.format(now);el('today').hidden=false;}
   const days=[...byDay.keys()].sort();
   if(cfg.pagination.date_order==='descending')days.reverse();
-  const list=filterRows(byDay.get(day),meta.columns,display.row_order);
+  const list=filterRows(byDay.get(day),meta.columns);
   const lo=list[0]?.serial_number,hi=list.at(-1)?.serial_number;
   shown=orderRows(list,sortOrder||display.row_order);
   const key=JSON.stringify([model.version,dataset,today,day,list.length,outsideWindow,feedCount,days.map(d=>[d,byDay.get(d).length]),lo,hi]);
@@ -695,12 +733,7 @@ function render(reset=false){
     if(d===day)b.setAttribute('aria-current','date');
     b.onclick=()=>{day=d;render(true);};return b;
   }));
-  const header=document.createElement('tr');
-  if(display.show_serial_number)cell(header,'th','S.No.');
-  for(const col of meta.columns)cell(header,'th',col.replaceAll('_',' '));
-  if(display.show_scraped_time)cell(header,'th','Scraped · IST');
-  if(display.show_expiry_time)cell(header,'th','Expires · IST');
-  el('head').replaceChildren(header);
+  el('head').replaceChildren(tableHead(meta,display,true));
   function recordRow(r){
     const tr=document.createElement('tr');tr.dataset.serial=r.serial_number;
     if(display.show_serial_number)cell(tr,'td',(r.legacy_slot?meta.name+' · ':'')+r.serial_number);
@@ -718,7 +751,7 @@ function render(reset=false){
     const previous=[...byDay.get(priorDay)].sort((a,b)=>display.row_order==='serial_descending'
       ? b.serial_number-a.serial_number : a.serial_number-b.serial_number);
     el('recentTitle').textContent=fullFmt.format(Date.parse(priorDay+'T12:00:00Z'))+' · '+previous.length+' '+noun;
-    el('recentHead').replaceChildren(header.cloneNode(true));
+    el('recentHead').replaceChildren(tableHead(meta,display,false));
     mountRows(el('recentRows'),previous,recordRow,cfg.virtualize_after,true);
     el('openRecent').onclick=()=>{day=priorDay;render(true);};
   }
@@ -747,7 +780,7 @@ function render(reset=false){
   if(canBrowse)el('searchLink').href=link.href;
   else el('searchLink').removeAttribute('href');
   note.hidden=!!list.length || !note.textContent;
-  el('empty').hidden=!!list.length;el('scroll').hidden=!list.length;
+  el('empty').hidden=!!list.length;el('scroll').hidden=!available.length && !filters.size;
   el('tools').hidden=!cfg.copy.enabled;
   for(const id of ['first','last']){
     const input=el(id);input.parentElement.hidden=!cfg.copy.range_selection;

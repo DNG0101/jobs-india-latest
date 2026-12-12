@@ -17,7 +17,7 @@ This prompt only hides the dashboard. The repository, state and published JSON r
 - **Scrape now** tracks the dispatched GitHub run. The percentage counts completed workflow steps, including skipped steps. It is not a percentage of listings or time. Pages is checked again after deployment. A successful run can leave the job count unchanged.
 - **Settings** loads the current configuration. Set the switch, interval in hours, eligibility check in minutes and rolling attempt limit. Save through the owner-only Actions workflow. Wait for confirmation. The underlying 30-minute workflow still performs maintenance. The switch pauses manual collection too.
 - **Notifications** shows dashboard issues and failures among the last 20 main-branch runs. The list checks GitHub every five minutes while visible and on opening the bell.
-- **Seniority** and **Job type** support multiple values. Clear, search, select values and apply. Both filters apply together. Date buttons show all available records for each date. Copy and WhatsApp use the filtered rows within the original inclusive serial range in the displayed order. **Sort by** reverses serial or discovery order.
+- Click **Seniority** or **Job type** in the table header to filter multiple values. Clear, search, select values and apply. Both filters apply together. Date buttons show all available records for each date. Copy and WhatsApp use the filtered rows within the original inclusive serial range in the displayed order. Click the **S.No.** or **Discovered on** column heading to sort. Click again to reverse the order.
 
 ## Share a selected range on WhatsApp
 
