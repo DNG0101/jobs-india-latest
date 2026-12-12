@@ -59,3 +59,62 @@ th[aria-sort] .columnAction{color:var(--green);background:#d4e6df}
 #options label{display:flex;align-items:center;padding:.4rem;overflow-wrap:anywhere}
 #options input{width:1.2rem;height:1.2rem;accent-color:var(--green)}
 #issueList li{padding:.5rem 0;overflow-wrap:anywhere}
+
+/* Keep wide tables inside their own scrolling region. */
+header>*,.actions>*,.metrics>*,label,dialog form{min-width:0;max-width:100%}
+main,.panel{overflow-wrap:anywhere}
+#source{max-width:100%}
+#scroll,.recentScroll{max-width:100%;scroll-padding-top:4rem}
+th{z-index:1}
+dialog.panel{overflow:auto}
+@media(pointer:coarse),(max-width:760px){
+  button,select,input:not([type=checkbox]),#urlList button,.columnAction,#options label{min-height:44px}
+  input,textarea,select{font-size:1rem;min-width:0}
+  header a{display:flex;align-items:center;min-height:44px}
+}
+@media(max-width:760px){
+  main{margin:1rem auto}
+  header{gap:.75rem}
+  header p{margin:.4rem 0 0}
+  header label,header .actions{width:100%}
+  header .actions,#tools,.shareActions{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem
+  }
+  header .actions>*{justify-content:center}
+  #tools input,#tools label{width:100%}
+  #tools>:not(label){grid-column:1/-1}
+  .metrics{margin:1rem 0}
+  .metrics div{padding:.85rem}
+  .dayhead{gap:.5rem}
+  #tracking{flex-wrap:wrap}
+  #progress{min-width:0;flex:1}
+  #login{margin:clamp(1rem,20dvh,10rem) auto}
+  #submitPat{flex-grow:1}
+  #urlList{padding-left:1.2rem}
+  .dialogHead h2{font-size:1.1rem}
+  .dialogHead button{flex:none}
+  /* Let the page scroll naturally for cards. Fixed-height virtual rows
+     retain their own horizontal and vertical scrolling for large lists. */
+  :is(#scroll,.recentScroll):not(.virtual){max-height:none;overflow:visible}
+  :not(.virtual)>table,:not(.virtual)>table :is(thead,tbody,tr){display:block}
+  :not(.virtual)>table thead tr{display:flex;flex-wrap:wrap;gap:.35rem;margin-block:.7rem}
+  .recentScroll:not(.virtual) thead,:not(.virtual)>table th:not(:has(button)){display:none}
+  :not(.virtual)>table th:has(button){
+    position:static;min-width:0;padding:0;border:0;border-radius:.4rem;flex:1 1 8rem
+  }
+  :not(.virtual)>table .columnAction{width:100%;white-space:normal;text-align:center}
+  :not(.virtual)>table tbody tr{
+    margin:.75rem 0;border:1px solid var(--edge);border-radius:.55rem;overflow:hidden
+  }
+  :not(.virtual)>table td{
+    display:grid;grid-template-columns:minmax(0,32%) minmax(0,1fr);gap:.5rem;
+    min-width:0;max-width:none;padding:.6rem;font-size:.95rem
+  }
+  :not(.virtual)>table td::before{
+    content:attr(data-label);color:#405d58;font-size:.82rem;font-weight:650;text-transform:capitalize
+  }
+  :not(.virtual)>table td:first-child{background:#eaf2ed;font-weight:700}
+  :not(.virtual)>table td:last-child{border:0}
+  :not(.virtual)>table td a{min-width:0;overflow-wrap:anywhere}
+  .virtual:focus-visible{outline:2px solid var(--green)}
+}

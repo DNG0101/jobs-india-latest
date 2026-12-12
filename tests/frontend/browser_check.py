@@ -135,6 +135,11 @@ with tempfile.TemporaryDirectory() as temp:
       return native(url,args);
     };
     try{
+      const fits=id=>{
+        const box=get(id);
+        check(box.clientWidth>0 && box.scrollWidth<=box.clientWidth+2,id+' overflow at '+innerWidth);
+      };
+      fits('login');
       check(get('dashboard').hidden,'dashboard hidden before verification');
       await import('./app.js');
       if(!sessionStorage.directChecked){
@@ -151,6 +156,7 @@ with tempfile.TemporaryDirectory() as temp:
         check(vault && !vault.includes(account) && !get('pat').value,'encrypted local storage');
         const waitFor=async predicate=>{for(let i=0;i<100 && !predicate();i++)await pause(50);check(predicate(),'URL update timed out '+get('urlStatus').textContent)};
         get('manageUrls').click();await waitFor(()=>!get('urlEditor').hidden);
+        fits('urlPanel');
         check(get('urlPanel').open && get('urlPanel').matches(':modal'),'browser URL modal');
         check(get('urlList').querySelector('a').textContent===original,'read main URLs');checkLinks();
         const submit=value=>{get('urlInput').value=value;get('saveUrl').click()};
@@ -172,6 +178,7 @@ with tempfile.TemporaryDirectory() as temp:
         get('notifications').click();check(get('issueList').textContent.includes('Test failure'),'failed run notification');
         get('closeIssues').click();
         get('openSettings').click();await waitFor(()=>!get('scheduleForm').hidden);
+        fits('settings');
         check(get('interval').value==='3' && get('daily').value==='4','load schedule');
         get('interval').value='6';get('daily').value='3';get('cadence').value='60';get('automatic').value='false';
         get('saveSchedule').click();await waitFor(()=>!get('saveSchedule').disabled);
@@ -212,6 +219,26 @@ with tempfile.TemporaryDirectory() as temp:
         counts({'2026-12-03':2,'2026-12-02':1,'2026-12-01':1},2,'1–3');
         check(days().length===3 && get('rows').children.length===2,'three dates');
         check(get('rows').querySelectorAll('a').length===1,'safe links');checkLinks();
+        const layout=()=>{
+          const mobile=matchMedia('(max-width:760px)').matches;
+          for(const id of ['dashboard','tools','days'])fits(id);
+          const td=get('rows').querySelector('td');
+          check(getComputedStyle(td).display===(mobile?'grid':'table-cell'),'record layout '+innerWidth);
+          if(mobile){
+            fits('scroll');
+            check([...get('rows').querySelectorAll('td')].every(c=>c.dataset.label),'mobile field labels');
+            check(get('copy').offsetHeight>=44 && get('whatsapp').offsetHeight>=44,'touch targets');
+          }
+        };
+        layout();
+        if(window.frameElement){
+          for(const width of [320,768,1024,390]){
+            window.frameElement.style.width=width+'px';
+            await pause(60);
+            check(Math.abs(innerWidth-width)<=2,'resize to '+width);
+            layout();
+          }
+        }
         let copied;Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
         const range=(a,b)=>{get('first').value=a;get('last').value=b;get('first').oninput()};
         for(const [a,b] of [['',3],['abc',3],[1.5,3],[-1,3],[0,3],[3,1],[1,4],[2,2]]){
@@ -249,6 +276,8 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('title').textContent==='New snapshot' && get('alert').hidden,'snapshot recovered');
         counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–500');
         get('source').value='saved';get('source').onchange();
+        fits('dashboard');
+        check(get('scroll').classList.contains('virtual'),'large list stays scrollable');
         check(get('total').textContent==='1500' && get('rows').children.length<100,'bounded virtual rows');
         for(const id of ['seniority','job_type','sort-serial','sort-date']){
           check(get(id).closest('thead')===get('head') && get(id).closest('th').scope==='col','control in column heading '+id);

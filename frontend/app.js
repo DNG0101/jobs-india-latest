@@ -511,6 +511,7 @@ function tableHead(meta,display,interactive){
   function heading(key,title,sortKey){
     const th=document.createElement('th');
     th.scope='col';
+    th.dataset.label=title;
     row.append(th);
     if(!interactive || (!sortKey && !Object.hasOwn(filterTitles,key))){
       th.textContent=title;return;
@@ -634,6 +635,7 @@ function selection(){
 function mountRows(body,records,makeRow,threshold,reset){
   const viewport=body.closest('div');
   const virtual=threshold && records.length>=threshold;
+  const labels=Array.from(body.closest('table').tHead.rows[0].cells,th=>th.dataset.label);
   const height=108;
   viewport.classList.toggle('virtual',!!virtual);
   if(reset)viewport.scrollTop=0;
@@ -655,6 +657,9 @@ function mountRows(body,records,makeRow,threshold,reset){
     space(start);
     for(let i=start;i<end;i++){
       const tr=makeRow(records[i]);
+      if(!virtual){
+        for(const td of tr.cells)td.dataset.label=labels[td.cellIndex];
+      }
       if(virtual){
         for(const td of tr.cells){
           const content=document.createElement('div');
