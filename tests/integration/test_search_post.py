@@ -228,3 +228,47 @@ class SearchPOST(unittest.TestCase):
                 self.assertEqual(json.loads((target/"data/dates.json").read_text())["counts"],{day:1})
                 rows=json.loads((target/"records.json").read_text())["live"]["records"]
                 self.assertEqual([r["serial_number"] for r in rows],[serial])
+
+    def test_first_date_sticks_across_midnight_restart_and_expiry(self):
+        from datetime import datetime
+        from src import batches, checkpoint
+        from src.identity import evidence
+        from src.ledger import Ledger
+        cfg=self.cfg
+        cfg["deduplication"]["allow_expired_jobs_to_reappear"]=False
+        start=int(datetime.fromisoformat("2026-12-02T23:59:00+05:30").timestamp())
+
+        def observation(job,identifier):
+            fields=dict(title=job,company="Example",url="https://example.org/"+job,
+                        discovered_on="2026-12-02 21:00:00")
+            return evidence("test",[("job_id",identifier),("application_url",fields["url"])],
+                            fields,["title","company"]),fields
+
+        def scrape(seconds,*rows):
+            now=start+seconds
+            ledger=Ledger()
+            try:
+                ledger.expire(now)
+                with patch("src.batches.time.time",return_value=now):
+                    batches.apply(ledger,"live","scope",rows,now,cfg,False,True,ledger.save)
+                ledger.save()
+                checkpoint.verify(ledger.sql)
+                return [(r["date"],r["serial"],r["fields"]["title"],r["first_scraped_at"])
+                        for r in ledger.rows("live")]
+            finally:
+                ledger.sql.close()
+
+        a=observation("A",1)
+        copy=observation("A",101)
+        b=observation("B",2)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            first=[("2026-12-02",1,"A",start)]
+            self.assertEqual(scrape(0,a),first)
+            self.assertEqual(scrape(60,a,copy),first)
+            second=first+[("2026-12-03",1,"B",start+120)]
+            self.assertEqual(scrape(120,copy,b),second)
+            third=second+[("2026-12-03",2,"C",start+180)]
+            self.assertEqual(scrape(180,a,b,observation("C",3)),third)
+            self.assertEqual(scrape(172800,a,copy,observation("A",201)),third[1:])
+            self.assertEqual(scrape(259200,a,copy,observation("D",4)),
+                             [("2026-12-05",1,"D",start+259200)])

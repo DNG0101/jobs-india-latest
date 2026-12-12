@@ -71,7 +71,7 @@ def verify(db):
         ("invalid active expiry or IST date", "SELECT 1 FROM active WHERE expires_at-first_scraped_at!=172800 OR date IS NOT date(first_scraped_at,'unixepoch','+330 minutes') OR typeof(first_scraped_at)!='integer' OR typeof(expires_at)!='integer'"),
         ("invalid daily counter", "SELECT 1 FROM counters WHERE typeof(last)!='integer' OR last<1 OR date IS NOT date(date,'+0 days')"),
         ("duplicate daily serial", "SELECT 1 FROM active GROUP BY date,serial_number HAVING count(*)>1 AND (count(DISTINCT dataset)!=count(*) OR min(legacy_slot=dataset)=0)"),
-        ("invalid identity alias", "SELECT 1 FROM aliases WHERE kind NOT IN ('url','fp','legacy') OR length(hash)!=64 OR hash GLOB '*[^0-9a-f]*'"),
+        ("invalid identity alias", "SELECT 1 FROM aliases WHERE kind NOT IN ('url','fp','legacy','listing') OR length(hash)!=64 OR hash GLOB '*[^0-9a-f]*'"),
         ("identity has no lookup key", "SELECT 1 FROM identities i WHERE strong IS NULL AND NOT EXISTS (SELECT 1 FROM aliases a WHERE a.uid=i.uid)"),
         ("invalid strong identity hash", "SELECT 1 FROM identities WHERE strong IS NOT NULL AND (length(strong)!=64 OR strong GLOB '*[^0-9a-f]*')"),
     ]

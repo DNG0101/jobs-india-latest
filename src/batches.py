@@ -42,6 +42,12 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
     tuning=cfg["optimization"]
     recovery=cfg["recovery"]
     size=tuning["default_batch_size"]
+    allow_return=cfg["deduplication"].get("allow_expired_jobs_to_reappear",False)
+    columns=None
+    if name=="live" and cfg["source"]["adapter"]=="direct_jobs" and not allow_return:
+        if cfg["extraction"]["fields"].get("url")=="url":
+            columns=cfg["extraction"]["fields"]
+            ledger.index_listings(columns)
     seen=set()
     iterator=iter(records)
     offset=0
@@ -67,7 +73,7 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
             try:
                 with atomic_record(ledger):
                     outcome=ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],
-                                          record_seen,cfg["deduplication"].get("allow_expired_jobs_to_reappear",False))
+                                          record_seen,allow_return,columns)
             except RecordValidationError:
                 if not cfg["extraction"]["skip_invalid_records"]:
                     raise

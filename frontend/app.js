@@ -506,14 +506,14 @@ function optionsSearch(){
   const query=el('filterSearch').value.trim().toLowerCase();
   for(const label of el('options').children)label.hidden=!label.textContent.toLowerCase().includes(query);
 }
-function tableHead(meta,display,interactive){
+function tableHead(meta,display){
   const row=document.createElement('tr');
   function heading(key,title,sortKey){
     const th=document.createElement('th');
     th.scope='col';
     th.dataset.label=title;
     row.append(th);
-    if(!interactive || (!sortKey && !Object.hasOwn(filterTitles,key))){
+    if(!sortKey && !Object.hasOwn(filterTitles,key)){
       th.textContent=title;return;
     }
     const button=document.createElement('button');
@@ -712,6 +712,14 @@ function render(reset=false){
   if(!byDay.has(day)){day=today;reset=true;el('dateTitle').textContent=fullFmt.format(now);el('today').hidden=false;}
   const days=[...byDay.keys()].sort();
   if(cfg.pagination.date_order==='descending')days.reverse();
+  if(rangeContext!==dataset+day){
+    filters.clear();
+    sortOrder='';
+    reset=true;
+    el('choices').close();
+    el('phoneDialog').close();
+    el('scroll').scrollLeft=0;
+  }
   const list=filterRows(byDay.get(day),meta.columns);
   const lo=list[0]?.serial_number,hi=list.at(-1)?.serial_number;
   shown=orderRows(list,sortOrder||display.row_order);
@@ -738,7 +746,7 @@ function render(reset=false){
     if(d===day)b.setAttribute('aria-current','date');
     b.onclick=()=>{day=d;render(true);};return b;
   }));
-  el('head').replaceChildren(tableHead(meta,display,true));
+  el('head').replaceChildren(tableHead(meta,display));
   function recordRow(r){
     const tr=document.createElement('tr');tr.dataset.serial=r.serial_number;
     if(display.show_serial_number)cell(tr,'td',(r.legacy_slot?meta.name+' · ':'')+r.serial_number);
@@ -748,18 +756,6 @@ function render(reset=false){
     return tr;
   }
   mountRows(el('rows'),shown,recordRow,cfg.virtualize_after,reset);
-  const priorDay=day===today && !available.length ? days.filter(d=>d<today).sort().at(-1) : null;
-  el('recent').hidden=!priorDay;
-  el('recentRows').closest('div').onscroll=null;
-  el('recentRows').replaceChildren();
-  if(priorDay){
-    const previous=[...byDay.get(priorDay)].sort((a,b)=>display.row_order==='serial_descending'
-      ? b.serial_number-a.serial_number : a.serial_number-b.serial_number);
-    el('recentTitle').textContent=fullFmt.format(Date.parse(priorDay+'T12:00:00Z'))+' · '+previous.length+' '+noun;
-    el('recentHead').replaceChildren(tableHead(meta,display,false));
-    mountRows(el('recentRows'),previous,recordRow,cfg.virtualize_after,true);
-    el('openRecent').onclick=()=>{day=priorDay;render(true);};
-  }
   el('empty').textContent=available.length?'No jobs match these filters.':day===today?'No '+noun+' available for today yet.':'No '+noun+' available for this date.';
   const note=el('visibilityNote');
   note.textContent=outsideWindow ? outsideWindow+' unexpired saved '+noun+' outside the '+cfg.discovery_days+'-day discovery window. This dataset reads website/search-response.json.' : '';
@@ -770,13 +766,13 @@ function render(reset=false){
     note.textContent=count===1 ? 'The last scrape matched one previously seen record.' :
       'All '+count+' matches in the last scrape were previously seen. Duplicates keep their original expiry.';
   }
-  if(cfg.public_feed && day===today && !list.length && !priorDay && !outsideWindow){
+  if(cfg.public_feed && day===today && !list.length && !outsideWindow){
     const detail=dataset==='saved' ? 'No eligible employer links in the saved search response. The public feed is separate.' :
       'The public feed can contain fewer jobs than the website search.';
     note.textContent=[note.textContent,detail].filter(Boolean).join(' ');
   }
   const feed=el('showFeed');
-  feed.hidden=!feedCount || !!list.length || !!priorDay;
+  feed.hidden=!feedCount || !!list.length;
   feed.textContent='View Remotive public feed ('+feedCount+')';
   feed.onclick=()=>{el('source').value='live';el('source').onchange();};
   const link=safeUrl(cfg.browse_link);

@@ -207,13 +207,37 @@ class Ledger:
                     return None,False
         return self.sql.execute("INSERT INTO identities(strong) VALUES (?)",(strong,)).lastrowid,True
 
-    def accept(self,name,keys,fields,first,now,update,seen,allow_return=False):
+    def index_listings(self,columns):
+        """Backfill public fingerprints for direct listings imported before date isolation."""
+        for uid,payload in self.sql.execute(
+                "SELECT uid,fields FROM active WHERE dataset='live' ORDER BY date,serial_number"):
+            fields=json.loads(payload)
+            if fields.get("url"):
+                key=listing_key(fields,columns)
+                if not self.hits("listing",key):
+                    self.alias("listing",key,uid)
+
+    def accept(self,name,keys,fields,first,now,update,seen,allow_return=False,columns=None):
         started=time.perf_counter()
         uid,new=self.resolve(keys)
         self.lookup_seconds+=time.perf_counter()-started
         if uid is None:
             self.conflicts+=1
             return "conflicts"
+        # Search indexes can assign a second ID to exactly the same public job.
+        # Suppress that copy before allocating a serial, without merging source IDs.
+        key=listing_key(fields,columns) if columns and fields.get("url") else None
+        matches=self.hits("listing",key)
+        if matches and matches[0][0]!=uid and (new or not self.sql.execute(
+                "SELECT 1 FROM active WHERE uid=?",(uid,)).fetchone()):
+            original=matches[0][0]
+            active=self.sql.execute("SELECT fields FROM active WHERE uid=? AND dataset='live' AND expires_at>?",
+                                    (original,now)).fetchone()
+            if not active or listing_key(json.loads(active[0]),columns)==key:
+                if active:
+                    self.sql.execute("UPDATE active SET visible=1 WHERE uid=? AND visible=0",(original,))
+                    seen.add(original)
+                return "duplicates"
         _,url,fp,_=keys
         self.alias("url",url,uid)
         self.alias("fp",fp,uid)
@@ -247,6 +271,8 @@ class Ledger:
             changed=self.sql.execute("UPDATE active SET fields=? WHERE uid=? AND dataset=? AND expires_at>? AND fields<>?",
                              (payload,uid,name,now,payload))
 
+        if key and not matches and (new or update):
+            self.alias("listing",key,uid)
         seen.add(uid)
         if returning:
             return "returned"

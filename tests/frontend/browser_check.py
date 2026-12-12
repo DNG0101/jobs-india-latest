@@ -207,11 +207,10 @@ with tempfile.TemporaryDirectory() as temp:
       check(get('updateLabel').textContent.includes('direct listing'),'direct timestamp label');
       check(!get('browse').hidden && get('searchLink').href.startsWith('https://remotive.com/remote-jobs?location=India'), 'website search link');
       check(innerWidth<=EXPECTED_WIDTH+32 && document.documentElement.scrollWidth<=innerWidth+2,'responsive viewport width');
-      check(get('recentRows').textContent.includes('<strong>టీమ్</strong>') && !get('recentRows').querySelector('strong'),'markup stays text');
-      check(!get('recent').hidden && get('recentRows').children.length===1 && get('recentRows').textContent.includes('Saved'),'previous scrape visible from root');
-      check(get('copy').disabled && get('recentRows').querySelector('a').textContent==='https://example.org/s','preview link and isolated selection');checkLinks();
-      get('openRecent').click();
-      check(get('recent').hidden,'hide preview on date selection');
+      check(!get('dashboard').textContent.includes('టీమ్') && !get('rows').children.length && get('copy').disabled,'empty today has no historical preview');
+      get('days').lastChild.click();
+      check(get('rows').textContent.includes('<strong>టీమ్</strong>') && !get('rows').querySelector('strong'),'markup stays text');
+      check(get('rows').querySelector('a').textContent==='https://example.org/s','selected date link');checkLinks();
       check(get('total').textContent==='1' && get('rows').textContent.includes('Saved'),'yesterday');
       if(!sessionStorage.reloaded){sessionStorage.reloaded='yes';location.reload();}
       else{
@@ -302,6 +301,11 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending' && get('rows').firstChild.dataset.serial==='1999','serial ascending');checkLinks();
         get('sort-serial').click();
         check(get('rows').firstChild.dataset.serial==='2000','serial descending');
+        get('days').lastChild.click();
+        check(get('total').textContent==='1' && get('filters').hidden,'new date resets filters');
+        get('days').firstChild.click();
+        check(get('rows').firstChild.dataset.serial==='501' && get('first').value==='501' &&
+          get('last').value==='2000' && get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending','date restores serial order and range');
         get('clearFilters').click();check(get('total').textContent==='1500','reset filter');
         range(1999,2000);await get('copy').onclick();
         const expected=[1999,2000].map(n=>['Job '+n,'Title: Job '+n,'Company: Example','Location: India',
@@ -326,6 +330,7 @@ with tempfile.TemporaryDirectory() as temp:
         get('days').lastChild.click();now=Date.parse('2026-12-04T00:00:00+05:30');await pause(1400);
         check(days()[0]==='2026-12-04' && get('days').firstChild.getAttribute('aria-current')==='date' &&
               get('total').textContent==='0' && get('copy').disabled,'midnight generated empty today');
+        check(!get('dashboard').querySelector('tbody tr[data-serial]') && get('whatsapp').disabled,'no cross-date jobs at midnight');
         counts({'2026-12-04':0,'2026-12-03':3,'2026-12-02':1},0,'—');
         stage='slow';now+=6500;await pause(3300);
         check(indexRequests===1,'overlapping refresh suppressed');
