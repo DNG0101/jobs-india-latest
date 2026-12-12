@@ -494,7 +494,7 @@ function safeUrl(value){
 }
 function cell(row,tag,value,url=false){
   const c=document.createElement(tag),u=url?safeUrl(value):null;
-  if(u){const a=document.createElement('a');a.href=u.href;a.textContent=value;a.rel='noopener noreferrer';c.append(a);}
+  if(u){const a=document.createElement('a');a.href=u.href;a.target='_blank';a.textContent=value;a.rel='noopener noreferrer';c.append(a);}
   else c.textContent=text(value);
   row.append(c);
 }

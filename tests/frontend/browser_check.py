@@ -63,6 +63,11 @@ with tempfile.TemporaryDirectory() as temp:
     test="""
     const get=id=>document.getElementById(id), days=()=>[...get('days').children].map(b=>b.dataset.date);
     const check=(b,msg)=>{if(!b)throw Error(msg)};
+    function checkLinks(){
+      const links=[...document.querySelectorAll('a[href]')];
+      check(links.length>0 && links.every(a=>a.target==='_blank' && a.relList.contains('noopener') &&
+        a.relList.contains('noreferrer')),'every link opens separately without opener or referrer');
+    }
     function counts(expected,total,range){
       const buttons=[...get('days').children];
       check(buttons.length===Object.keys(expected).length && buttons.every(b=>
@@ -147,7 +152,7 @@ with tempfile.TemporaryDirectory() as temp:
         const waitFor=async predicate=>{for(let i=0;i<100 && !predicate();i++)await pause(50);check(predicate(),'URL update timed out '+get('urlStatus').textContent)};
         get('manageUrls').click();await waitFor(()=>!get('urlEditor').hidden);
         check(get('urlPanel').open && get('urlPanel').matches(':modal'),'browser URL modal');
-        check(get('urlList').querySelector('a').textContent===original,'read main URLs');
+        check(get('urlList').querySelector('a').textContent===original,'read main URLs');checkLinks();
         const submit=value=>{get('urlInput').value=value;get('saveUrl').click()};
         submit(original);check(!writes && get('urlStatus').textContent.includes('already'),'duplicate URL blocked');
         submit(extra);await waitFor(()=>!get('saveUrl').disabled);
@@ -197,7 +202,7 @@ with tempfile.TemporaryDirectory() as temp:
       check(innerWidth<=EXPECTED_WIDTH+32 && document.documentElement.scrollWidth<=innerWidth+2,'responsive viewport width');
       check(get('recentRows').textContent.includes('<strong>టీమ్</strong>') && !get('recentRows').querySelector('strong'),'markup stays text');
       check(!get('recent').hidden && get('recentRows').children.length===1 && get('recentRows').textContent.includes('Saved'),'previous scrape visible from root');
-      check(get('copy').disabled && get('recentRows').querySelector('a').textContent==='https://example.org/s','preview link and isolated selection');
+      check(get('copy').disabled && get('recentRows').querySelector('a').textContent==='https://example.org/s','preview link and isolated selection');checkLinks();
       get('openRecent').click();
       check(get('recent').hidden,'hide preview on date selection');
       check(get('total').textContent==='1' && get('rows').textContent.includes('Saved'),'yesterday');
@@ -206,7 +211,7 @@ with tempfile.TemporaryDirectory() as temp:
         get('source').value='live';get('source').onchange();
         counts({'2026-12-03':2,'2026-12-02':1,'2026-12-01':1},2,'1–3');
         check(days().length===3 && get('rows').children.length===2,'three dates');
-        check(get('rows').querySelectorAll('a').length===1,'safe links');
+        check(get('rows').querySelectorAll('a').length===1,'safe links');checkLinks();
         let copied;Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
         const range=(a,b)=>{get('first').value=a;get('last').value=b;get('first').oninput()};
         for(const [a,b] of [['',3],['abc',3],[1.5,3],[-1,3],[0,3],[3,1],[1,4],[2,2]]){
@@ -217,7 +222,7 @@ with tempfile.TemporaryDirectory() as temp:
         const drafts=[];
         document.addEventListener('click',event=>{
           const anchor=event.target.closest('a');
-          if(anchor){event.preventDefault();drafts.push(new URL(anchor.href));}
+          if(anchor){event.preventDefault();checkLinks();drafts.push(new URL(anchor.href));}
         },true);
         get('whatsapp').click();
         check(get('phoneDialog').open && !drafts.length,'prompt for first phone');
@@ -265,7 +270,7 @@ with tempfile.TemporaryDirectory() as temp:
         range(1999,1999);await get('copy').onclick();
         check(copied.startsWith('Job 1999') && !copied.includes('Job 2000'),'filtered date sort range');
         get('sort-serial').click();
-        check(get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending' && get('rows').firstChild.dataset.serial==='1999','serial ascending');
+        check(get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending' && get('rows').firstChild.dataset.serial==='1999','serial ascending');checkLinks();
         get('sort-serial').click();
         check(get('rows').firstChild.dataset.serial==='2000','serial descending');
         get('clearFilters').click();check(get('total').textContent==='1500','reset filter');
@@ -283,7 +288,7 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('fallback').value===expected,'manual copy matches details');
         navigator.clipboard.writeText=writer;
         get('scroll').scrollTop=get('scroll').scrollHeight;await pause(150);
-        check(get('rows').querySelector('[data-serial="2000"]'),'virtual scroll to last record');
+        check(get('rows').querySelector('[data-serial="2000"]'),'virtual scroll to last record');checkLinks();
         get('source').value='live';get('source').onchange();
         check(get('pub').textContent.includes('Partial source update'),'partial snapshot counted');
         get('days').lastChild.click();
