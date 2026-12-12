@@ -19,7 +19,7 @@ from .saved_jobs import SNAPSHOT, git, read_saved_batch
 from .state import write_json
 from .identity import evidence
 from .ledger import Ledger
-from .remotive import SEARCH_API
+from .remotive import SEARCH_API, search_urls
 
 SAVED_FIELDS={"title":"title","company":"company_name","location":"locations","skills":"skills","seniority":"seniority","job_type":"job_type","discovered_on":"discovered_on","url":"url"}
 
@@ -57,16 +57,26 @@ def process(ledger,live,check_saved):
         if not saved and e["record_structure"] not in ("auto","array"):
             key=digest([key,e["record_structure"]])
         if not saved and src["adapter"]=="direct_jobs":
-            key=digest([key,src["adapter"],src["search_url"]])
+            urls=sorted(search_urls(src["search_url"]))
+            # A singleton keeps its pre-list scope. Reordering never clears the ledger.
+            members={digest([key,src["adapter"],url]) for url in urls}
+            key=next(iter(members)) if len(members)==1 else digest(sorted(members))
         if saved and src["adapter"]!="remotive":
             key=digest(["inactive",src["adapter"]])
         if src["api_url"]:
             if not saved and src["api_url"]==SEARCH_API:
                 prior=ledger.sql.execute("SELECT scope FROM scopes WHERE dataset='live'").fetchone()
-                if prior!=(key,):
-                    # The last GET timestamp and its match totals do not describe this POST.
+                previous=set(s.get("search_members",[]))
+                # Preserve all matching rows when the new set strictly adds searches.
+                expanded=prior and (prior[0] in members or
+                    (previous and previous < members and digest(sorted(previous))==prior[0]))
+                if prior!=(key,) and expanded:
+                    ledger.sql.execute("UPDATE scopes SET scope=? WHERE dataset='live'",(key,))
+                elif prior!=(key,):
+                    # Removed searches must not leak rows into the new scope.
                     s["last_success"]=None
                     s.get("ingestion_progress",{}).pop("live",None)
+                s["search_members"]=sorted(members)
             ledger.select_scope(name,key)
         import_saved = live
         revision = None
@@ -126,11 +136,11 @@ def process(ledger,live,check_saved):
                     invalid=fetch_configured(request,c["safety"],lambda file: project_response(file,c,batch,faults))
                     s.pop("validator_tag",None)
                     processing=True
-                    batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid,persist_partial,start_progress(),faults)
+                    batches.apply(ledger,name,key,batch,now,c,e["previous_clear"],not invalid and not faults.incomplete,persist_partial,start_progress(),faults)
                     if not faults.count and not ledger.conflicts and cache.get("received"):
                         s.update(validator_scope=scope_hash,validator_tag=cache["received"])
                     invalid=faults.count
-                    s["partial"]=bool(saved_failed or invalid or s.get("invalid_records",{}).get("saved") or ledger.conflicts)
+                    s["partial"]=bool(faults.incomplete or saved_failed or invalid or s.get("invalid_records",{}).get("saved") or ledger.conflicts)
                     if invalid:
                         report(RecordValidationError())
                     print(f"Matched {len(batch)} records; isolated {invalid} invalid records.")

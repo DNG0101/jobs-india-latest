@@ -29,7 +29,9 @@ class ReleaseGates(unittest.TestCase):
 
     def test_readme_examples_validate_and_extract(self):
         guide = Path("README.md").read_text()
-        jobs, mapping, prices = re.findall(r"```json\n(.*?)\n```", guide, re.S)
+        searches, jobs, mapping, prices = re.findall(r"```json\n(.*?)\n```", guide, re.S)
+        from src.remotive import search_body
+        self.assertEqual(len(search_body(json.loads(searches))["requests"]), 2)
         districts = re.search(r'`(\{"prices":.*?\})`', guide)[1]
         cfg = load_config("tests/fixtures/remotive-config.json")
         for raw, changes, key, expected in [

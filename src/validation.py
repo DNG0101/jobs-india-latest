@@ -47,6 +47,9 @@ def scheduler_state(state):
         invalid("root")
     if type(state.get("schema_version",1)) is not int or state.get("schema_version",1)!=1:
         invalid("schema_version")
+    members=state.get("search_members",[])
+    if not isinstance(members,list) or any(not isinstance(m,str) or not re.fullmatch(r"[a-f0-9]{64}",m) for m in members):
+        invalid("search_members")
     progress=state.get("ingestion_progress",{})
     if not isinstance(progress,dict) or set(progress)-{"saved","live"}:
         invalid("ingestion_progress")
@@ -109,6 +112,7 @@ class RecordFaults:
     def __init__(self, dataset):
         self.dataset = dataset
         self.count = 0
+        self.incomplete = False
 
     def reject(self, ordinal, issue):
         self.count += 1

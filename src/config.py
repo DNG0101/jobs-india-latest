@@ -33,6 +33,8 @@ def validate(c):
             valid = {"positive": type(value) is int and value > 0, "string": isinstance(value,str),
                      "placeholder": value is None or isinstance(value,str),
                      "bool": type(value) is bool, "body": value is None or isinstance(value,(dict,list)),
+                     "searches": isinstance(value,str) or (isinstance(value,list) and bool(value)
+                                  and all(isinstance(x,str) and x.strip() for x in value)),
                      "strings": isinstance(value,list) and all(isinstance(x,str) for x in value),
                      "mapping": isinstance(value,dict) and all(isinstance(x,str) for x in value.values()),
                      "secret": value is None or isinstance(value,str) and bool(re.fullmatch(r"SOURCE_[A-Z0-9_]+",value))}
@@ -98,13 +100,17 @@ def validate(c):
         raise ConfigurationValidationError.issue("source.request_body: expected finite JSON values") from None
     if s["adapter"] not in {"generic","remotive","direct_jobs"} or not s["source_id"]:
         raise ConfigurationValidationError.issue("Invalid adapter or source ID")
+    if isinstance(s["search_url"],list) and url!=SEARCH_API:
+        if len(s["search_url"])!=1:
+            raise ConfigurationValidationError.issue("Multiple search URLs require the Remotive search API")
+        s["search_url"]=s["search_url"][0]
     if url == SEARCH_API:
         if s["method"]!="POST" or s["adapter"]!="direct_jobs" or s["query_parameters"]:
             raise ConfigurationValidationError.issue("Search requires direct_jobs, POST and no extra query parameters")
         try:
             expected=search_body(s["search_url"])
-        except ValueError:
-            raise ConfigurationValidationError.issue("Invalid source.search_url location, language or skills") from None
+        except ValueError as exc:
+            raise ConfigurationValidationError.issue(getattr(exc,"safe_detail",None) or "Invalid source.search_url filters") from None
         if s["request_body"] is not None and s["request_body"]!=expected:
             raise ConfigurationValidationError.issue("Leave source.request_body null to derive it from source.search_url")
     if s["adapter"]=="direct_jobs":

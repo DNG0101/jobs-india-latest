@@ -36,6 +36,7 @@ class Reader:
         self.limit = depth
         self.visit = visit
         self.found = False
+        self.collections = 0
 
     def peek(self):
         self.pos = SPACE.match(self.data,self.pos).end()
@@ -67,6 +68,7 @@ class Reader:
             raise JSONParsingError("JSON depth limit")
         children = False
         if remaining == ():
+            self.collections += 1
             self.found = True
             mode = self.structure
             if mode == "auto":
@@ -129,6 +131,8 @@ def visit_records(file, extraction, max_depth, visit):
         raise JSONParsingError("Empty JSON response")
     with mmap(file.fileno(),0,access=ACCESS_READ) as data:
         try:
-            Reader(data,extraction["records_path"],extraction["record_structure"],max_depth,visit).run()
+            reader=Reader(data,extraction["records_path"],extraction["record_structure"],max_depth,visit)
+            reader.run()
+            return reader.collections
         except (UnicodeDecodeError,json.JSONDecodeError):
             raise JSONParsingError.issue("Invalid UTF-8 or JSON syntax") from None

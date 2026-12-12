@@ -57,11 +57,11 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     public.update(default_dataset=source["default_dataset"],datasets={},discovery_days=cfg["extraction"]["discovered_on"])
     public["live_discovery_filter"]=cfg["source"]["adapter"]=="direct_jobs"
     public["public_feed"]=cfg["source"]["adapter"]=="remotive"
-    from .remotive import SEARCH_API
+    from .remotive import SEARCH_API, search_urls
     if (public["public_feed"] and cfg["source"]["api_url"]) or cfg["source"]["api_url"]==SEARCH_API:
         # Publish only the four public website filters, never API settings.
         from urllib.parse import parse_qsl, urlencode, urlsplit
-        filters=[(k,v) for k,v in parse_qsl(urlsplit(cfg["source"]["search_url"]).query)
+        filters=[(k,v) for k,v in parse_qsl(urlsplit(search_urls(cfg["source"]["search_url"])[0]).query)
                  if k in {"location","skills","skillsOperator","lang"}]
         public["browse_link"]="https://remotive.com/remote-jobs?"+urlencode(filters)
     if public["default_dataset"] not in ("live","saved"):

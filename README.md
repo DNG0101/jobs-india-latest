@@ -4,6 +4,19 @@ GitHub Actions collects one JSON response per eligible run. GitHub Pages shows t
 
 **Already using DNG0101/jobs-india-latest?** Open **Actions → Jobs scraper timer → Run workflow**, select **main**, choose **normal**, and click **Run workflow**. This checks whether collection is due and publishes changes in the same run. You do not need a second workflow. This installation sends one [anonymous search POST](docs/extraction.md#live-search-setup) per eligible run with a 180-minute automatic interval. Look at the current switch before running. [Open config.json](config.json)
 
+## Combine several Remotive searches
+
+Edit [config.json](config.json) on main. Keep your existing URL inside **source.search_url** and add a comma followed by each additional quoted browser URL before the closing bracket. Here is an example with two searches.
+
+```json
+[
+  "https://remotive.com/remote-jobs?location=India&lang=en&skills=python",
+  "https://remotive.com/remote-jobs?location=India&lang=en&skills=sql%2Cazure&skillsOperator=or"
+]
+```
+
+Commit changes. For an immediate update choose **Actions → Jobs scraper timer → Run workflow → immediate**. The scheduled run also uses the list. Leave **api_url** unchanged and **request_body** null. One POST asks for all searches. Check **Search result groups received** in the run log to confirm coverage. The service can limit or reject batches. [Search limits and merging](docs/extraction.md#live-search-setup)
+
 ## 1. Set up a new public repository
 
 1. On the source repository select **Fork → Create a new fork**, choose a public destination and select **Copy the main branch only**. Use the default branch name **main**. This gives you the application without inheriting another installation's job history.

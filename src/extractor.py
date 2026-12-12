@@ -6,7 +6,7 @@ import hashlib
 import json
 
 from .json_input import parts, visit_records
-from .remotive import collect, search_settings
+from .remotive import SEARCH_API, collect, search_settings, search_body
 from .saved_jobs import direct_job
 
 
@@ -124,7 +124,15 @@ def project_response(file, c, batch, faults=None):
         batch.append((ident,projected))
 
     start=time.perf_counter()
-    visit_records(file,e,c["safety"]["maximum_json_depth"],visit)
+    groups=visit_records(file,e,c["safety"]["maximum_json_depth"],visit)
+    if c["source"]["api_url"]==SEARCH_API:
+        expected=len(search_body(c["source"]["search_url"])["requests"])
+        print(f"Search result groups received {groups} of {expected}")
+        if groups>expected or not groups:
+            raise ExtractionError.issue("Unexpected number of search result groups")
+        if groups<expected:
+            print("::warning::Incomplete search response. Preserving previously matched jobs.")
+            faults.incomplete=True
     emit(total=ordinal,valid=len(batch),invalid=faults.count,parsing=time.perf_counter()-start-extraction,
          extraction=extraction)
     if faults.count and not len(batch):

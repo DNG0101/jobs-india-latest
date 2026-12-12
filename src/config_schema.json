@@ -56,7 +56,7 @@
       "type": "string"
     },
     "search_url": {
-      "type": "string"
+      "type": "searches"
     },
     "attribution": {
       "type": "string"

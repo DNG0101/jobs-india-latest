@@ -104,3 +104,83 @@ class SearchPOST(unittest.TestCase):
             self.assertFalse(decide(self.cfg,state,"immediate",500,"1"))
             self.assertTrue(decide(self.cfg,state,"immediate",501,"2"))
             self.assertFalse(decide(self.cfg,state,"immediate",502,"2"))
+
+    def test_many_urls_and_repeated_filters(self):
+        url=self.source["search_url"]
+        urls=[url+"&skillsOperator=or",url]+[url.replace("sql",f"skill{i}") for i in range(40)]
+        self.source["search_url"]=urls
+        validate(self.cfg)
+        body=search_body(urls)
+        self.assertEqual(len(body["requests"]),41)
+        self.assertEqual(body["requests"][-1]["params"]["facetFilters"][2][0],"skills:skill39")
+        self.assertEqual(search_body([url]),search_body(url))
+
+    def test_bad_list_rejected_before_request(self):
+        url=self.source["search_url"]
+        for value in ([],[url,3],[url,""],[url,"https://example.org"],[url,url+"&lang=en"]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.source["search_url"]=value
+                validate(self.cfg)
+
+    def test_combined_search_lifecycle(self):
+        from src.main import main
+        from src.publisher import publish
+        from src.ledger import IST
+        from datetime import datetime
+        from src import scheduler
+        from src.state import write_json
+        from pathlib import Path
+        import time
+        frontend=Path("frontend").resolve()
+        a=self.source["search_url"]
+        b=a.replace("India","Canada")+"&skillsOperator=and"
+        c=a.replace("sql","python")
+        self.source["authentication_secret_name"]=None
+        self.cfg["extraction"]["previous_clear"]=True
+
+        def hit(key):
+            fields=dict(title=key,company_name="Example",locations="Worldwide",skills="SQL",
+                        seniority="senior",job_type="full-time",url="https://example.org/"+key)
+            return dict(id=key,is_blurred=True,_formatted=fields,discovered_on=datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"))
+
+        def run(urls,groups=None):
+            self.source["search_url"]=urls
+            Path("config.json").write_text(json.dumps(self.cfg))
+            if groups is not None:
+                state=scheduler.load()
+                state.update(outstanding_request=True,last_run="123",last_attempt=int(time.time()))
+                write_json(scheduler.PATH,state)
+                results=[dict(hits=[hit(k) for k in group]) for group in groups]
+                response=BytesIO(json.dumps(dict(result=dict(results=results))).encode())
+                response.status=200
+                response.headers=Message()
+                response.headers["Content-Type"]="application/json"
+                opener.return_value.open.return_value=response
+            opener.reset_mock()
+            self.assertFalse(main(live=groups is not None))
+            if groups is None:
+                opener.return_value.open.assert_not_called()
+            else:
+                opener.return_value.open.assert_called_once()
+                body=json.loads(opener.return_value.open.call_args.args[0].data)
+                self.assertEqual(body,search_body(urls))
+            return [(r["serial"],r["fields"]["title"]) for r in
+                    json.loads(Path("build/records.json").read_text())["live"]["records"]]
+
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.dict(os.environ,{"GITHUB_RUN_ID":"123"},clear=True), patch("src.api_client.build_opener") as opener:
+            self.assertEqual(run(a,["AB"]),[(1,"B"),(2,"A")])
+            self.assertEqual(run([a,b]),[(1,"B"),(2,"A")])
+            merged=[(1,"B"),(2,"A"),(3,"D"),(4,"C")]
+            self.assertEqual(run([a,b],["ABC","BD"]),merged)
+            self.assertEqual(scheduler.load()["ingestion_progress"]["live"]["duplicates"],3)
+            publish(frontend=frontend)
+            self.assertEqual([r["title"] for r in json.loads(Path("dist/jobs.json").read_text())],[title for _,title in merged])
+            self.assertEqual(sum(json.loads(Path("dist/data/dates.json").read_text())["counts"].values()),4)
+            self.assertEqual(run([b,a]),merged)
+            self.assertEqual(run([b,a,c]),merged)
+            self.assertEqual(run([b,a,c],["E"]),merged+[(5,"E")])
+            self.assertTrue(scheduler.load()["partial"])
+            self.assertEqual(run([b,a,c],["E","","C"]),[(4,"C"),(5,"E")])
+            self.assertFalse(scheduler.load()["partial"])
+            self.assertEqual(run([c]),[])
+            self.assertEqual(run([c],["C"]),[(4,"C")])

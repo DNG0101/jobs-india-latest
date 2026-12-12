@@ -1,7 +1,7 @@
 """Compatibility filter for Remotive location and skill settings."""
 from .errors import ExtractionError
 import re
-from pathlib import Path
+import json
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -51,8 +51,25 @@ def collect(payload, location, skills, operator):
 SEARCH_API = "https://remotive.com/api/v2/jobs/search/"
 
 
-def search_body(url):
-    """Generate one search from public URL filters for an authorized export."""
+def search_urls(value):
+    return list(dict.fromkeys(value if isinstance(value,list) else [value]))
+
+
+def search_body(value):
+    """Batch unique filters in browser URL order, without additional HTTP requests."""
+    requests = {}
+    for i, url in enumerate(search_urls(value)):
+        try:
+            entry = search_entry(url)
+        except ValueError:
+            raise ExtractionError.issue(f"source.search_url[{i}] requires a valid Remotive URL with location, lang and skills") from None
+        requests.setdefault(json.dumps(entry),entry)
+    return dict(requests=list(requests.values()),paywallProfile="custom")
+
+
+def search_entry(url):
+    if urlsplit(url).fragment or any(ord(c)<32 for c in url):
+        raise ExtractionError("Invalid search URL")
     _, _, operator = search_settings(url)
     query = parse_qs(urlsplit(url).query, keep_blank_values=True)
     if any(len(values) != 1 for values in query.values()):
@@ -68,4 +85,4 @@ def search_body(url):
     facets.extend([tags] if operator == "or" else [[tag] for tag in tags])
     params = dict(facetFilters=facets, hitsPerPage=35, page=0, query="", tagFilters="",
                   skillsOperator=operator, locationMode="open")
-    return dict(requests=[dict(indexName="remotive_unlimited", params=params)], paywallProfile="custom")
+    return dict(indexName="remotive_unlimited", params=params)
