@@ -1,8 +1,21 @@
 <!doctype html>
 <html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Latest Job Updates</title><link rel="icon" href="./favicon.svg"><link rel="stylesheet" href="./style.css"></head>
-<body><main><header><div><h1 id="title">Latest Job Updates</h1><p id="pub" role="status">Loading publication…</p></div>
-<label>Dataset<select id="source" disabled></select></label></header>
+<body>
+<form id="login" class="panel" method="post" autocomplete="off">
+<label for="pat">GitHub personal access token</label>
+<div class="loginRow"><input id="pat" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" required maxlength="512" placeholder="DNG0101 token" aria-describedby="remember">
+<button id="submitPat" type="submit">Unlock</button></div>
+<small id="remember">Saved on this browser. Use a trusted device only.</small>
+<p id="loginStatus" role="status"></p>
+</form>
+<main id="dashboard" hidden><header><div><h1 id="title">Latest Job Updates</h1><p id="pub" role="status">Loading publication…</p></div>
+<label>Dataset<select id="source" disabled></select></label><div class="actions"><button id="scrape" type="button">Scrape now</button>
+<a href="https://github.com/DNG0101/jobs-india-latest/actions/workflows/timer.yml" rel="noopener noreferrer" target="_blank">View runs</a>
+<button id="logout" type="button">Sign out</button></div></header>
+<p id="sessionNotice" role="status"></p><p id="runStatus" role="status"></p>
 <p id="alert" role="status" hidden></p>
 <section class="metrics" aria-label="Availability"><div><span id="totalLabel">Total available jobs</span><strong id="total">—</strong><span id="allDates"></span></div><div><span>Available serial range</span><strong id="range">—</strong></div><div><span id="updateLabel">Last successful API scrape · IST</span><strong id="lastUpdate">—</strong></div></section>
 <section class="panel"><div class="dayhead"><h2 id="dateTitle">Records by date</h2><span id="today">Today · IST</span></div>

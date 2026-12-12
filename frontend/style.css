@@ -11,3 +11,11 @@
 .virtual tbody tr[data-serial] td{height:108px;padding:8px}
 .virtual td>div{max-height:91px;overflow:auto;overscroll-behavior:auto}
 .virtual th{z-index:1}
+#login{width:min(28rem,calc(100% - 2rem));margin:clamp(3rem,32vh,24rem) auto;box-shadow:0 .6rem 2rem #1240390a}
+.loginRow,.actions{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
+.loginRow{margin:.6rem 0}
+#pat{min-width:0;flex:1 1 10rem}
+#submitPat,#scrape{background:var(--green);color:white;border-color:var(--green);font-weight:600}
+#remember,.actions a{color:#405d58;font-size:.875rem}
+#loginStatus{color:#844218}
+#sessionNotice:empty,#runStatus:empty,#loginStatus:empty{display:none}

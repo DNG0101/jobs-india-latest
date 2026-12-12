@@ -4,6 +4,14 @@ GitHub Actions collects one JSON response per eligible run. GitHub Pages shows t
 
 **Already using DNG0101/jobs-india-latest?** Open **Actions → Jobs scraper timer → Run workflow**, select **main**, choose **normal**, and click **Run workflow**. This checks whether collection is due and publishes changes in the same run. You do not need a second workflow. This installation sends one [anonymous search POST](docs/extraction.md#live-search-setup) per eligible run with a 180-minute automatic interval. Look at the current switch before running. [Open config.json](config.json)
 
+## Unlock the DNG0101 dashboard
+
+1. As DNG0101, [create a fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) with a short expiration. Choose **Only select repositories → jobs-india-latest** and **Repository permissions → Actions → Read and write** for manual scraping. Leave other optional permissions off.
+2. On a trusted device, open [the dashboard](https://dng0101.github.io/jobs-india-latest/), enter the token and click **Unlock**. Never put this token in code, chat, workflow inputs or config.json. GitHub verifies the owner on every reload. **Sign out** removes the saved token. Revoke a lost token in GitHub settings.
+3. Click **Scrape now** once and use **View runs** to see the result. GitHub accepting a dispatch does not guarantee new jobs. The normal safety limits, retention rules and deduplication still apply. Published changes load automatically.
+
+This prompt only hides the dashboard. The repository, state and published JSON remain public. Review [browser storage risks](docs/security.md) before saving a token. Forks must change the owner ID, login and workflow target in frontend/app.js before using this dashboard.
+
 ## Combine several Remotive searches
 
 Edit [config.json](config.json) on main. Keep your existing URL inside **source.search_url** and add a comma followed by each additional quoted browser URL before the closing bracket. Here is an example with two searches.

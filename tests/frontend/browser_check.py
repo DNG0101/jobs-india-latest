@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as temp:
     publish(Path("frontend"),base/"build",root/"next",now=publication_time,config=cfg,runtime={"consecutive_failures":0})
     bundle, = root.glob("app.*.js")
     html=(root/"index.html").read_text().replace(f'<script type="module" src="./{bundle.name}"></script>', '')
-    test="""<script type="module">
+    test="""
     const get=id=>document.getElementById(id), days=()=>[...get('days').children].map(b=>b.dataset.date);
     const check=(b,msg)=>{if(!b)throw Error(msg)};
     function counts(expected,total,range){
@@ -72,9 +72,26 @@ with tempfile.TemporaryDirectory() as temp:
     let now=Date.parse('2026-12-03T00:10:00+05:30'), stage=sessionStorage.directChecked?'old':'new';
     Date.now=()=>now;
     const native=window.fetch.bind(window);
+    const account='test-owner-credential';
+    let apiChecks=0,dataReads=0,dispatches=0,badRequest=false;
     let indexRequests=0;
     window.fetch=async(url,args)=>{
+      if(typeof url==='string' && url.startsWith('https://api.github.com/')){
+        const owner=args.headers.Authorization==='Bearer '+account;
+        if(args.redirect!=='error'||args.credentials!=='omit')badRequest=true;
+        if(url==='https://api.github.com/user'){
+          apiChecks++;
+          if(args.headers.Authorization==='Bearer invalid')return {ok:false,status:401};
+          return {ok:true,json:async()=>({login:owner?'DNG0101':'Other',id:owner?98210183:1})};
+        }
+        dispatches++;
+        if(!owner || url!=='https://api.github.com/repos/DNG0101/jobs-india-latest/actions/workflows/timer.yml/dispatches'
+          || args.method!=='POST' || args.body!==JSON.stringify({ref:'main',inputs:{mode:'immediate'}}))badRequest=true;
+        return {ok:true,status:204};
+      }
       if(typeof url==='string' && url.startsWith('./data/')){
+        dataReads++;
+        if(args?.headers?.Authorization)badRequest=true;
         if(stage==='offline') throw Error('offline');
         if(stage==='slow' && url.includes('dates.json')){
           indexRequests++;
@@ -88,7 +105,24 @@ with tempfile.TemporaryDirectory() as temp:
       return native(url,args);
     };
     try{
+      check(get('dashboard').hidden,'dashboard hidden before verification');
       await import('./app.js');
+      if(!sessionStorage.directChecked){
+        check(!dataReads && !apiChecks,'no initial data fetch');
+        for(const token of ['invalid','other-account']){
+          get('pat').value=token;
+          get('submitPat').click();await pause(50);
+          check(get('dashboard').hidden && !dataReads && !localStorage.getItem('jobs-india-latest.owner.v1'),'reject token');
+        }
+        get('pat').value=account;
+        get('submitPat').click();
+        for(let i=0;i<100 && get('total').textContent!=='1500';i++)await pause(50);
+        const vault=localStorage.getItem('jobs-india-latest.owner.v1');
+        check(vault && !vault.includes(account) && !get('pat').value,'encrypted local storage');
+        get('scrape').click();get('scrape').click();await pause(60);
+        check(dispatches===1 && !badRequest && get('runStatus').textContent.includes('accepted'),'one immediate workflow');
+      }else check(apiChecks===1 && !dispatches && dataReads>0,'revalidate on reload');
+      check(!get('dashboard').hidden && get('login').hidden,'unlocked');
       if(!sessionStorage.directChecked){
         check(get('source').value==='saved' && get('total').textContent==='1500','eligible direct jobs open automatically');
         check(get('browse').hidden,'hide search shortcut on populated dates');
@@ -163,8 +197,9 @@ with tempfile.TemporaryDirectory() as temp:
       }
       }
     }catch(error){await native('/failed',{method:'POST',body:String(error)});}
-    </script>"""
-    (root/"index.html").write_text(html.replace("</body>",test.replace("./app.js","./"+bundle.name).replace("EXPECTED_WIDTH",os.getenv("BROWSER_WIDTH","1280"))+"</body>"))
+    """
+    (root/"check.js").write_text(test.replace("./app.js","./"+bundle.name).replace("EXPECTED_WIDTH",os.getenv("BROWSER_WIDTH","1280")))
+    (root/"index.html").write_text(html.replace("</body>",'<script type="module" src="./check.js"></script></body>'))
     if "BROWSER_WIDTH" in os.environ:
         width=int(os.environ["BROWSER_WIDTH"])
         (root/"index.html").rename(root/"test-page.html")

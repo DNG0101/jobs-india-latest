@@ -1,4 +1,140 @@
 const el = id => document.getElementById(id);
+// The public dashboard is gated for convenience. GitHub authorizes each dispatch.
+const vaultName='jobs-india-latest.owner.v1';
+const workflow='/repos/DNG0101/jobs-india-latest/actions/workflows/timer.yml/dispatches';
+let credential='', signingOut=false;
+
+async function github(path, token, body){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json'};
+    if(body)headers['Content-Type']='application/json';
+    const res=await fetch('https://api.github.com'+path,{
+      method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,
+      credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:controller.signal
+    });
+    if(!res.ok)throw res.status;
+    if(!body)return await res.json();
+  }finally{clearTimeout(timer);}
+}
+
+function vault(action){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open(vaultName,1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('keys');
+    request.onerror=request.onblocked=()=>reject(Error('Browser storage unavailable'));
+    request.onsuccess=()=>{
+      const db=request.result;
+      try{
+        const tx=db.transaction('keys','readwrite');
+        const result=action(tx.objectStore('keys'));
+        tx.oncomplete=()=>resolve(result.result);
+        tx.onabort=()=>reject(Error('Browser storage unavailable'));
+      }catch(error){reject(error);}
+      finally{db.close();}
+    };
+  });
+}
+async function remember(token){
+  const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(token));
+  await vault(store=>store.put(key,'key'));
+  localStorage.setItem(vaultName,JSON.stringify({iv:[...iv],data:[...new Uint8Array(data)]}));
+}
+async function restore(){
+  const saved=JSON.parse(localStorage.getItem(vaultName));
+  if(!saved)return '';
+  const key=await vault(store=>store.get('key'));
+  const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(saved.iv)},key,new Uint8Array(saved.data));
+  return new TextDecoder().decode(bytes);
+}
+function forget(){
+  try{localStorage.removeItem(vaultName);indexedDB.deleteDatabase(vaultName);}
+  catch{el('loginStatus').textContent='Clear site data to remove the saved session.';}
+}
+function lock(message){
+  signingOut=true;
+  credential='';
+  el('dashboard').hidden=true;
+  el('login').hidden=false;
+  el('loginStatus').textContent=message;
+  location.reload();
+}
+el('logout').onclick=()=>{forget();lock('Signing out…');};
+window.addEventListener('storage',e=>{
+  if(e.key===vaultName || e.key===null)lock('Session changed.');
+});
+window.addEventListener('pageshow',e=>{if(e.persisted)lock('Rechecking account…');});
+
+async function verifyOwner(token){
+  const user=await github('/user',token);
+  if(user?.id!==98210183 || user.login!=='DNG0101')throw 401;
+}
+el('scrape').onclick=async()=>{
+  const button=el('scrape'), status=el('runStatus');
+  if(!credential || button.disabled)return;
+  button.disabled=true;
+  status.textContent='Requesting a manual scrape…';
+  try{
+    await verifyOwner(credential);
+    if(signingOut)return;
+    await github(workflow,credential,{ref:'main',inputs:{mode:'immediate'}});
+    status.textContent='GitHub accepted the request. Check the workflow for results. This page refreshes automatically.';
+    setTimeout(()=>{button.disabled=false;},30000);
+  }catch(error){
+    if(error===401){forget();lock('Sign in again.');return;}
+    status.textContent=error===403 || error===404
+      ? 'Check Actions write access to jobs-india-latest and GitHub rate limits.'
+      : 'Run unconfirmed. Check GitHub Actions before trying again.';
+    button.disabled=false;
+  }
+};
+async function unlock(){
+  const form=el('login'), input=el('pat'), status=el('loginStatus');
+  // Refuse cross-origin frames that could conceal the dispatch button.
+  if(window.top!==window){
+    try{if(window.top.location.origin!==location.origin)throw Error();}
+    catch{form.hidden=true;return;}
+  }
+  let checking=false;
+  async function authenticate(token,saved){
+    if(!token || checking || signingOut)return;
+    checking=true;
+    input.disabled=el('submitPat').disabled=true;
+    input.value='';
+    status.textContent='Checking GitHub account…';
+    try{
+      await verifyOwner(token);
+      if(signingOut)return;
+      if(!saved){
+        try{await remember(token);}
+        catch{el('sessionNotice').textContent='Browser storage unavailable. Sign in again after closing this page.';}
+      }
+      if(signingOut)return;
+      credential=token;
+      form.hidden=true;
+      el('dashboard').hidden=false;
+    }catch(error){
+      if(error===401 && saved)forget();
+      status.textContent=error===401?'Use a valid token belonging to DNG0101.':'GitHub verification unavailable. Try again later.';
+    }finally{
+      checking=false;
+      input.disabled=el('submitPat').disabled=false;
+    }
+    if(credential)await startDashboard();
+  }
+  form.onsubmit=event=>{event.preventDefault();return authenticate(input.value.trim(),false);};
+  let token;
+  input.disabled=el('submitPat').disabled=true;
+  try{token=await restore();}
+  catch{status.textContent='Saved session unavailable. Enter your token again.';}
+  if(token)await authenticate(token,true);
+  else input.disabled=el('submitPat').disabled=false;
+}
+
+async function startDashboard(){
 const dateFmt = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
 const fullFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'long'});
 const shortFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});
@@ -346,3 +482,5 @@ setInterval(()=>{
 },1000);
 window.addEventListener('resize',()=>{signature='';render();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
+}
+await unlock();
