@@ -41,6 +41,12 @@ def check(post):
     state=migrate(json.loads((directory/"scheduler.json").read_bytes()))
     if not state["pending_publication"] and state["pending_digest"]!=state["published_digest"]:
         raise StateCorruptionError.issue("Pending digest and deployment acknowledgement disagree")
+    from .budget import MAX_STATE
+    size=(directory/"ledger.sqlite3").stat().st_size
+    if size>MAX_STATE:
+        raise ResourceLimitError.issue("Checkpoint exceeds the ledger budget")
+    if size>=MAX_STATE*0.8:
+        print("::warning::Ledger at or above 80% capacity. Review registry growth before the next scrape.")
     if not post:
         # checkpoint --restore has already verified all three blobs and the ledger.
         ledger=Ledger()
@@ -56,7 +62,8 @@ def check(post):
     uri=(directory/"ledger.sqlite3").resolve().as_uri()+"?mode=ro"
     with closing(sqlite3.connect(uri,uri=True)) as db:
         checkpoint.verify(db)
-        counts=public_counts(db,cfg)
+        if os.getenv("STAGE")=="success":
+            counts=public_counts(db,cfg)
     if os.getenv("STAGE")=="success":
         index=json.loads(Path("dist/data/dates.json").read_bytes())
         if counts!=index["counts"] or scheduler.site_digest()!=state["pending_digest"]:

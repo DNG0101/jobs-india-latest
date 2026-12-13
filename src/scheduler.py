@@ -2,6 +2,7 @@
 from .errors import ConfigurationValidationError
 import argparse
 import hashlib
+import subprocess
 import json
 import os
 import time
@@ -95,6 +96,31 @@ def output(key,value):
             print(f"{key}={value}",file=out)
 
 
+def input_digest(state):
+    """Bind an acknowledged site to the exact checkout, database and public status."""
+    head=subprocess.check_output(["git","rev-parse","HEAD"],timeout=10).strip()
+    with Path("data/ledger.sqlite3").open("rb") as source:
+        ledger=hashlib.file_digest(source,"sha256").digest()
+    status={k:state.get(k) for k in ("partial","consecutive_failures","last_success",
+            "last_run","outstanding_request","ingestion_progress","pending_digest")}
+    return hashlib.sha256(head+ledger+json.dumps(status,sort_keys=True).encode()).hexdigest()
+
+
+def idle_heartbeat(c,state,mode,now):
+    """Never omit cleanup, a request, a retry, or a changed build."""
+    if (mode!="normal" or os.getenv("GITHUB_EVENT_NAME")!="schedule" or
+            c["source"]["adapter"]!="direct_jobs" or state["pending_publication"] or
+            state["outstanding_request"] or not state["published_digest"] or
+            state["pending_digest"]!=state["published_digest"] or not state.get("staged_inputs")):
+        return False
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect("file:data/ledger.sqlite3?mode=ro",uri=True)) as db:
+        if db.execute("SELECT 1 FROM active WHERE expires_at<=? LIMIT 1",(now+1200,)).fetchone():
+            return False
+    return state["staged_inputs"]==input_digest(state)
+
+
 def site_digest():
     h=hashlib.sha256()
     for p in sorted(Path("dist").rglob("*")):
@@ -155,11 +181,17 @@ def cli():
             if os.getenv("GITHUB_STEP_SUMMARY") and c["logging"]["workflow_summary"]:
                 with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
                     print(f"**Collection skipped** — {reason}.\n",file=summary)
+        idle=not ok and idle_heartbeat(c,s,args.mode,now)
+        if idle:
+            print("Verified unchanged publication. No processing or rebuild required.")
+        output("idle",str(idle).lower())
         output("fetch",str(ok).lower())
         output("secret",c["source"]["authentication_secret_name"] or "UNCONFIGURED_SOURCE_SECRET")
         print("Source request "+("reserved" if ok else "skipped")+f" ({args.mode}).")
     elif args.action=="stage":
         output("deploy",str(publication(c,s,args.mode,now)).lower())
+        if os.getenv("GITHUB_ACTIONS")=="true" and c["source"]["adapter"]=="direct_jobs":
+            s["staged_inputs"]=input_digest(s)
     elif args.action=="ack":
         from .metrics import emit
         dates=json.loads(Path("dist/data/dates.json").read_bytes())["dates"]

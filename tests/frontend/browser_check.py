@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as temp:
     const extra=original.replace('sql','python'), edited=original.replace('sql','azure');
     let urls=[original],writes=0,rev=1,jobPolls=0;
     let scraping={enabled:true,interval_minutes:180,eligibility_minutes:30,maximum_automatic_per_day:4};
-    let indexRequests=0;
+    let indexRequests=0,unchangedDownloads=0;
     window.fetch=async(url,args)=>{
       if(typeof url==='string' && url.startsWith('https://api.github.com/')){
         const owner=args.headers.Authorization==='Bearer '+account;
@@ -130,6 +130,7 @@ with tempfile.TemporaryDirectory() as temp:
       }
       if(typeof url==='string' && url.startsWith('./data/')){
         dataReads++;
+        if(url.includes('2026-12-01.json'))unchangedDownloads++;
         if(args?.headers?.Authorization)badRequest=true;
         if(stage==='offline') throw Error('offline');
         if(stage==='slow' && url.includes('dates.json')){
@@ -299,6 +300,7 @@ with tempfile.TemporaryDirectory() as temp:
         stage='mixed';now+=6500;await pause(1700);
         check(get('title').textContent!=='New snapshot' && !get('alert').hidden,'mixed snapshot rejected');
         stage='new';now+=6500;await pause(1700);
+        check(unchangedDownloads===1,'unchanged date reused after mixed and valid updates');
         check(get('title').textContent==='New snapshot' && get('alert').hidden,'snapshot recovered');
         counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–500');
         get('source').value='saved';get('source').onchange();

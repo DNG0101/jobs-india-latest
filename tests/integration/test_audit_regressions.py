@@ -128,7 +128,7 @@ class AuditRegressions(unittest.TestCase):
         for _ in range(2):
             with closing(Ledger().sql) as db:
                 self.assertEqual(db.execute("SELECT * FROM serial_guard").fetchall(),[("2026-01-01",27)])
-                self.assertEqual(db.execute("SELECT strong FROM identities").fetchone(),("a"*64,))
+                self.assertEqual(db.execute("SELECT lower(hex(strong)) FROM identities").fetchone(),("a"*64,))
                 checkpoint.verify(db)
 
     def test_one_delayed_probe_then_collection_can_continue(self):

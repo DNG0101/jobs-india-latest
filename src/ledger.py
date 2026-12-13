@@ -44,12 +44,56 @@ def public_counts(db, cfg, cutoff=0):
     return counts
 
 
+def packed(key):
+    """Use the same digest bytes for every indexed lookup and every insert."""
+    if isinstance(key,str) and len(key)==64:
+        return bytes.fromhex(key)
+    return key
+
+
+def registry_digest(db, binary):
+    """One-time migration check over ordered ownership, keys and aliases."""
+    import hashlib
+    result=hashlib.sha256()
+    for table,cols in (("identities",("strong",)),("aliases",("kind","hash")),("source_ids",("kind","hash"))):
+        names=[f"CASE WHEN {c} IS NULL THEN NULL ELSE lower(hex({c})) END" if binary and not (table=="aliases" and c=="kind") else c for c in cols]
+        result.update(table.encode())
+        query="SELECT uid,"+",".join(names)+f" FROM {table} ORDER BY uid,"+",".join(cols)
+        for row in db.execute(query):
+            result.update(json.dumps(row).encode()+b"\n")
+    return result.digest()
+
+
+def compact_registry(db):
+    """Atomically convert validated v2 SHA-256 hex strings, preserving every key."""
+    from .checkpoint import verify
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        verify(db)
+        before=registry_digest(db,False)
+        db.create_function("pack_sha",1,packed,deterministic=True)
+        for table,columns in (("identities",("strong",)),("aliases",("hash",)),("source_ids",("kind","hash"))):
+            updates=",".join(f"{col}=pack_sha({col})" for col in columns)
+            db.execute(f"UPDATE {table} SET {updates}")
+        db.execute("PRAGMA user_version=3")
+        verify(db)
+        if registry_digest(db,True)!=before:
+            raise StateCorruptionError.issue("Identity migration changed a registry key or owner")
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    finally:
+        db.create_function("pack_sha",1,None)
+
+
 class Ledger:
     def __init__(self,path=DB):
         DB.parent.mkdir(exist_ok=True)
         self.sql=sqlite3.connect(path)
         self.sql.execute("PRAGMA foreign_keys=ON")
         self.sql.execute("PRAGMA secure_delete=ON")
+        self.legacy_import=False
         self.conflicts=0
         self.lookup_seconds=0.0
         try:
@@ -59,16 +103,20 @@ class Ledger:
                 if old["version"]!=1:
                     raise StateCorruptionError("Global ledger missing; restore the checkpoint")
                 self.sql.executescript("BEGIN IMMEDIATE;"+SCHEMA)
+                self.legacy_import=True
                 self.migrate(old)
                 if path==DB and Path(".git").exists():
                     self.import_historical_hashes()
                 self.sql.execute("PRAGMA user_version=1")
                 self.sql.commit()
+                self.legacy_import=False
                 version=1
-            elif version not in (1,2):
+            elif version not in (1,2,3):
                 raise StateCorruptionError("Unsupported ledger version")
             if version==1:
                 self.upgrade_visibility()
+            if version<3:
+                compact_registry(self.sql)
             if self.sql.execute("PRAGMA quick_check").fetchone()!=("ok",):
                 raise StateCorruptionError("Invalid SQLite checkpoint")
         except BaseException:
@@ -148,20 +196,26 @@ class Ledger:
 
     def alias(self,kind,key,uid):
         if key:
-            self.sql.execute("INSERT OR IGNORE INTO aliases VALUES (?,?,?)",(kind,key,uid))
+            self.sql.execute("INSERT OR IGNORE INTO aliases VALUES (?,?,?)",(kind,key if self.legacy_import else packed(key),uid))
 
     def hits(self,kind,key):
         if not key:
             return []
-        return self.sql.execute("SELECT i.uid,i.strong FROM aliases a JOIN identities i ON i.uid=a.uid WHERE kind=? AND hash=? LIMIT 2",(kind,key)).fetchall()
+        return self.sql.execute("SELECT i.uid,i.strong FROM aliases a JOIN identities i ON i.uid=a.uid WHERE kind=? AND hash=? LIMIT 2",(kind,key if self.legacy_import else packed(key))).fetchall()
 
     def resolve(self,keys):
         identifiers,url,fp,legacy=keys
         # Older projections use a single hash. New projections include each
         # identifier type so a weaker match cannot replace a different primary ID.
-        typed=identifiers if isinstance(identifiers,dict) else {}
+        typed={packed(k):packed(v) for k,v in identifiers.items()} if isinstance(identifiers,dict) else {}
         if not typed:
-            return self.resolve_primary(identifiers,url,fp,legacy)
+            return self.resolve_primary(packed(identifiers),url,fp,legacy)
+        # The unique typed index proves the common single-ID replay in one lookup.
+        if len(typed)==1:
+            kind,value=next(iter(typed.items()))
+            match=self.sql.execute("SELECT uid FROM source_ids WHERE hash=? AND kind=?",(value,kind)).fetchone()
+            if match:
+                return match[0],False
         owners=set()
         for value in typed.values():
             owners.update(row[0] for row in self.sql.execute(
@@ -176,14 +230,14 @@ class Ledger:
                 return None,False
             new=False
         else:
-            uid,new=self.resolve_primary(next(iter(typed.values())),url,fp,legacy)
+            uid,new=self.resolve_primary(next(iter(typed.values())),url,fp,legacy,checked=True)
         if uid is not None:
             self.sql.executemany("INSERT INTO source_ids VALUES (?,?,?) ON CONFLICT(hash) DO NOTHING",
                                  ((value,kind,uid) for kind,value in typed.items()))
         return uid,new
 
-    def resolve_primary(self,strong,url,fp,legacy):
-        if strong:
+    def resolve_primary(self,strong,url,fp,legacy,checked=False):
+        if strong and not checked:
             hit=self.sql.execute("SELECT uid FROM identities WHERE strong=?",(strong,)).fetchone()
             if hit:
                 return hit[0],False
@@ -210,7 +264,7 @@ class Ledger:
     def index_listings(self,columns):
         """Backfill public fingerprints for direct listings imported before date isolation."""
         for uid,payload in self.sql.execute(
-                "SELECT uid,fields FROM active WHERE dataset='live' ORDER BY date,serial_number"):
+                "SELECT uid,fields FROM active a WHERE dataset='live' AND NOT EXISTS (SELECT 1 FROM aliases x WHERE x.uid=a.uid AND x.kind='listing') ORDER BY date,serial_number"):
             fields=json.loads(payload)
             if fields.get("url"):
                 key=listing_key(fields,columns)
@@ -250,8 +304,7 @@ class Ledger:
                    not self.sql.execute("SELECT 1 FROM active WHERE uid=?",(uid,)).fetchone())
         if new or returning:
             day=datetime.fromtimestamp(first,IST).date().isoformat()
-            last=self.sql.execute("SELECT last FROM counters WHERE date=?",(day,)).fetchone()
-            guard=self.sql.execute("SELECT last FROM serial_guard WHERE date=?",(day,)).fetchone()
+            last,guard=self.sql.execute("SELECT (SELECT last FROM counters WHERE date=?1),(SELECT last FROM serial_guard WHERE date=?1)",(day,)).fetchone()
             if last!=guard:
                 raise StateCorruptionError.issue("Daily counter disagrees with its saved high-water mark")
             serial,=self.sql.execute("INSERT INTO counters VALUES (?,1) ON CONFLICT(date) DO UPDATE SET last=last+1 RETURNING last",(day,)).fetchone()

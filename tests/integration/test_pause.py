@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from src.identity import digest
 from src.ledger import Ledger
 from src.config import load_config
 from src.main import main
@@ -26,7 +27,7 @@ class PausedMaintenance(unittest.TestCase):
             for name in ("saved","live"):
                 bucket=buckets[name]={"scope":"previous-scope","seen":{},"records":{},"counters":{}}
                 for key,stamp in (("expired",now-TTL),("current",now-5)):
-                    ingest(bucket,[(key,{"title":key})],stamp,ZoneInfo("UTC"))
+                    ingest(bucket,[(digest(key),{"title":key})],stamp,ZoneInfo("UTC"))
             write_json(STATE,{"version":1,"sources":buckets})
             with patch("src.main.read_saved_batch",side_effect=AssertionError("unexpected saved import")), \
                  patch("src.main.fetch_configured",side_effect=AssertionError("unexpected API request")), \
@@ -44,9 +45,9 @@ class PausedMaintenance(unittest.TestCase):
                 for name in buckets:
                     current,=list(ledger.rows(name))
                     self.assertEqual(current["fields"],{"title":"current"})
-                    self.assertEqual(current["serial"],buckets[name]["records"]["current"]["serial"])
+                    self.assertEqual(current["serial"],buckets[name]["records"][digest("current")]["serial"])
                     self.assertEqual(site[name]["dates"],[current["day"]])
-                self.assertTrue(ledger.hits("legacy","expired"))
+                self.assertTrue(ledger.hits("legacy",digest("expired")))
             finally:
                 ledger.sql.close()
             Path("dist").mkdir()

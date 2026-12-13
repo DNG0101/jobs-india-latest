@@ -93,6 +93,9 @@ def scheduler_state(state):
     attempts = state["remotive_attempts"]
     if len(attempts)>48 or any(b-a<60 for a,b in zip(attempts,attempts[1:])) or attempts!=sorted(set(attempts)):
         invalid("remotive_attempts")
+    if "staged_inputs" in state and (not isinstance(state["staged_inputs"],str) or
+            not re.fullmatch("[0-9a-f]{64}",state["staged_inputs"])):
+        invalid("staged_inputs")
     for key in ("published_digest","pending_digest"):
         if key not in state or state[key] is not None and not (isinstance(state[key],str) and re.fullmatch("[0-9a-f]{64}",state[key])):
             invalid(key)

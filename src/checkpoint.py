@@ -59,10 +59,15 @@ def git(*args):
 
 def verify(db):
     version=db.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (1,2):
+    if version not in (1,2,3):
         raise StateCorruptionError("Unsupported ledger version")
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
         raise StateCorruptionError("Inconsistent ledger")
+
+    def invalid(col):
+        if version==3:
+            return f"(typeof({col})!='blob' OR length({col})!=32)"
+        return f"(typeof({col})!='text' OR length({col})!=64 OR {col} GLOB '*[^0-9a-f]*')"
 
     checks = [
         ("invalid active dataset or fields", "SELECT 1 FROM active WHERE dataset NOT IN ('saved','live') OR CASE WHEN json_valid(fields) THEN json_type(fields)!='object' ELSE 1 END"),
@@ -71,16 +76,16 @@ def verify(db):
         ("invalid active expiry or IST date", "SELECT 1 FROM active WHERE expires_at-first_scraped_at!=172800 OR date IS NOT date(first_scraped_at,'unixepoch','+330 minutes') OR typeof(first_scraped_at)!='integer' OR typeof(expires_at)!='integer'"),
         ("invalid daily counter", "SELECT 1 FROM counters WHERE typeof(last)!='integer' OR last<1 OR date IS NOT date(date,'+0 days')"),
         ("duplicate daily serial", "SELECT 1 FROM active GROUP BY date,serial_number HAVING count(*)>1 AND (count(DISTINCT dataset)!=count(*) OR min(legacy_slot=dataset)=0)"),
-        ("invalid identity alias", "SELECT 1 FROM aliases WHERE kind NOT IN ('url','fp','legacy','listing') OR length(hash)!=64 OR hash GLOB '*[^0-9a-f]*'"),
+        ("invalid identity alias", "SELECT 1 FROM aliases WHERE kind NOT IN ('url','fp','legacy','listing') OR "+invalid("hash")),
         ("identity has no lookup key", "SELECT 1 FROM identities i WHERE strong IS NULL AND NOT EXISTS (SELECT 1 FROM aliases a WHERE a.uid=i.uid)"),
-        ("invalid strong identity hash", "SELECT 1 FROM identities WHERE strong IS NOT NULL AND (length(strong)!=64 OR strong GLOB '*[^0-9a-f]*')"),
+        ("invalid strong identity hash", "SELECT 1 FROM identities WHERE strong IS NOT NULL AND "+invalid("strong")),
     ]
-    if version==2:
+    if version>=2:
         checks.extend([
             ("missing or changed historical counter", "SELECT date,last FROM serial_guard EXCEPT SELECT date,last FROM counters"),
             ("counter missing its independent guard", "SELECT date,last FROM counters EXCEPT SELECT date,last FROM serial_guard"),
             ("conflicting source identifier", "SELECT 1 FROM source_ids s JOIN identities i ON i.strong=s.hash WHERE s.uid!=i.uid"),
-            ("invalid source identifier", "SELECT 1 FROM source_ids WHERE length(hash)!=64 OR length(kind)!=64 OR hash GLOB '*[^0-9a-f]*' OR kind GLOB '*[^0-9a-f]*'"),
+            ("invalid source identifier", "SELECT 1 FROM source_ids WHERE "+invalid("hash")+" OR "+invalid("kind")),
         ])
     for issue,query in checks:
         if db.execute(query+" LIMIT 1").fetchone():

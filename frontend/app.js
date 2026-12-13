@@ -78,6 +78,7 @@ const actions='/repos/DNG0101/jobs-india-latest/actions';
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const issues=new Map();
 function reportIssue(key,message){
+  if((issues.get(key)||'')===(message||''))return;
   if(message)issues.set(key,message);else issues.delete(key);
   el('issueCount').hidden=!issues.size;
   el('issueCount').textContent=issues.size;
@@ -413,7 +414,7 @@ setupSearchEditor(dayAt);
 const text = v => v==null?'':Array.isArray(v)?v.map(text).join(', '):typeof v==='object'?JSON.stringify(v):String(v);
 const dayNumber = day => Date.parse(day+'T00:00:00Z')/86400000;
 let today=dayAt(Date.now()), day=today, model=null, dataset='saved', shown=[], signature='', busy=false, refreshAt=0;
-let expiryTimer, reconcileAt=0, nextExpiry=Infinity, selectedNumbers=new Set();
+let expiryTimer, reconcileAt=0, nextExpiry=Infinity, serialIndex=[],isSelected=()=>false;
 let loadError='', rangeContext='', selectionRevision=0;
 
 async function read(name, query='', signal) {
@@ -422,31 +423,83 @@ async function read(name, query='', signal) {
   return response.arrayBuffer();
 }
 const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
+const encoder=new TextEncoder();
+const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
+  b=>b.toString(16).padStart(2,'0')).join('');
+async function decodePart(bytes,signal){
+  if(bytes.byteLength<256*1024 || typeof Worker==='undefined')return decode(bytes);
+  let worker,timer,abort;
+  try{
+    worker=new Worker('./parse.js?v=1');
+    return await new Promise((resolve,reject)=>{
+      abort=()=>reject(Error('Cancelled'));
+      signal.addEventListener('abort',abort,{once:true});
+      timer=setTimeout(abort,5000);
+      worker.onerror=e=>{e.preventDefault();reject(Error('Worker unavailable'));};
+      worker.onmessage=e=>resolve(e.data);
+      worker.postMessage(bytes);
+    });
+  }catch(error){
+    if(signal.aborted)throw error;
+    return decode(bytes);
+  }finally{
+    clearTimeout(timer);
+    worker?.terminate();
+    if(abort)signal.removeEventListener('abort',abort);
+  }
+}
 async function loadSnapshot(signal) {
   const index=decode(await read('dates','?t='+Date.now(),signal));
   if(index.schema_version!==1 || !/^[a-f0-9]{64}$/.test(index.snapshot) || !Array.isArray(index.dates) ||
      index.dates.length>3 || index.dates.some(d=>typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)) ||
      new Set(index.dates).size!==index.dates.length) throw Error('Invalid index');
   if(model?.version===index.snapshot) return model;
+  // Cache only the last verified generation. Reuse a partition only when
+  // its exact bytes with the new envelope pass the new manifest's SHA-256.
+  const cache=new Map(),prefix='{"schema_version":1,"snapshot":"';
+  let remaining=8*1024*1024;
   async function part(name){
+    const expected=index.hashes?.[name];
+    if(!/^[a-f0-9]{64}$/.test(expected))throw Error('Bad manifest');
+    const prior=model?.cache.get(name);
+    if(prior){
+      const candidate=prior.bytes.slice(0);
+      new Uint8Array(candidate).set(encoder.encode(index.snapshot),prefix.length);
+      if(await digest(candidate)===expected){
+        const data={...prior.data,snapshot:index.snapshot};
+        if(candidate.byteLength<=remaining){
+          remaining-=candidate.byteLength;
+          cache.set(name,{bytes:candidate,data});
+        }
+        return data;
+      }
+    }
     const bytes=await read(name,'?v='+index.snapshot,signal);
-    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-    if(hash!==index.hashes[name]) throw Error('Mismatched public file');
-    const data=decode(bytes);
-    if(data.schema_version!==1 || data.snapshot!==index.snapshot) throw Error('Mixed publication');
+    if(await digest(bytes)!==expected)throw Error('Mismatched public file');
+    const data=await decodePart(bytes,signal);
+    if(data.schema_version!==1 || data.snapshot!==index.snapshot)throw Error('Mixed publication');
+    if(bytes.byteLength<=remaining && new TextDecoder().decode(bytes.slice(0,prefix.length+64))===prefix+index.snapshot){
+      remaining-=bytes.byteLength;
+      cache.set(name,{bytes,data});
+    }
     return data;
   }
   const [cfg,status,...pages]=await Promise.all(['public_config','status',...index.dates].map(part));
   const records=new Map();
   pages.forEach((page,i)=>{
-    if(page.date!==index.dates[i] || !Array.isArray(page.records) || page.records.some(r=>r.date!==page.date ||
-       !Object.hasOwn(cfg.datasets,r.dataset) || !Number.isFinite(Date.parse(r.expires_at)))) throw Error('Invalid date partition');
+    if(page.date!==index.dates[i] || !Array.isArray(page.records))throw Error('Invalid date partition');
+    if(model?.records.get(page.date)===page.records && model.cache.get('public_config')?.data.datasets===cfg.datasets){
+      if(index.counts && index.counts[page.date]!==page.records.length)throw Error('Invalid count');
+      records.set(page.date,page.records);
+      return;
+    }
     let lastSerial=0;
     for(const row of page.records){
       const key=row.serial_number;
       row.deadline=Date.parse(row.expires_at);
       const first=Date.parse(row.first_scraped_at);
-      if(!Number.isFinite(first) || dayAt(first)!==page.date ||
+      if(row.date!==page.date || !Object.hasOwn(cfg.datasets,row.dataset) ||
+         !Number.isFinite(first) || dayAt(first)!==page.date ||
          row.deadline-first!==48*3600000 ||
          !Number.isSafeInteger(row.serial_number) || row.serial_number<1 || key<=lastSerial ||
          !row.fields || typeof row.fields!=='object' || Array.isArray(row.fields))
@@ -456,7 +509,7 @@ async function loadSnapshot(signal) {
     if(index.counts && index.counts[page.date]!==page.records.length)throw Error('Invalid count');
     records.set(page.date,page.records);
   });
-  return {version:index.snapshot,cfg,status,records};
+  return {version:index.snapshot,cfg,status,records,cache};
 }
 function notice(){
   const s=model?.status, messages=[];
@@ -467,7 +520,9 @@ function notice(){
     messages.push('Source update overdue.');
   reportIssue('data',messages.join(' '));
   reportIssue('partial',s?.partial?'Partial source update. Check the latest scraper run.':'');
-  el('alert').textContent=messages.join(' ');el('alert').hidden=!messages.length;
+  const alert=el('alert'),value=messages.join(' ');
+  if(alert.textContent!==value)alert.textContent=value;
+  if(alert.hidden!==!value)alert.hidden=!value;
 }
 async function refresh(){
   if(busy)return;
@@ -478,6 +533,7 @@ async function refresh(){
     const next=await loadSnapshot(controller.signal);
     if(next!==model){
       if(!model)dataset=next.cfg.default_dataset;
+      if(controller.signal.aborted || signingOut)return;
       model=next;
       reconcileAt=Date.now()+model.cfg.display.expiry_check_seconds*1000;
       el('source').replaceChildren(...Object.entries(model.cfg.datasets).map(([k,v])=>new Option(v.name,k)));
@@ -513,7 +569,13 @@ function cell(row,tag,value,url=false){
 const filters=new Map();
 let available=[], filterColumn='', sortOrder='';
 const filterTitles={seniority:'Seniority',job_type:'Job type'};
-const fieldValue=(row,key)=>text(row.fields[key]).trim()||'(Blank)';
+const filterValues=new WeakMap();
+function fieldValue(row,key){
+  let values=filterValues.get(row);
+  if(!values){values=new Map();filterValues.set(row,values);}
+  if(!values.has(key))values.set(key,text(row.fields[key]).trim()||'(Blank)');
+  return values.get(key);
+}
 function optionsSearch(){
   const query=el('filterSearch').value.trim().toLowerCase();
   for(const label of el('options').children)label.hidden=!label.textContent.toLowerCase().includes(query);
@@ -581,9 +643,15 @@ function openFilter(key,title){
   el('choices').showModal();
   el('filterSearch').focus();
 }
-el('filterSearch').oninput=optionsSearch;
+let searchTimer;
+el('filterSearch').oninput=()=>{
+  clearTimeout(searchTimer);
+  if(el('options').childElementCount<100)optionsSearch();
+  else searchTimer=setTimeout(optionsSearch,100);
+};
 el('closeChoices').onclick=()=>el('choices').close();
 for(const id of ['checkAll','uncheckAll'])el(id).onclick=()=>{
+  clearTimeout(searchTimer);optionsSearch();
   for(const label of el('options').children)if(!label.hidden)label.firstChild.checked=id==='checkAll';
 };
 el('applyFilter').onclick=()=>{
@@ -617,33 +685,39 @@ function orderRows(list,order){
     return direction*String(left).localeCompare(String(right))||a.serial_number-b.serial_number;
   });
 }
-function selected(){
+function selected(countOnly=false){
   const c=model.cfg.copy,lo=el('first').valueAsNumber,hi=el('last').valueAsNumber;
-  if(c.range_selection && (![el('first'),el('last')].every(input=>/^[0-9]+$/.test(input.value))||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<Number(el('first').min)||hi>Number(el('last').max)||lo>hi))return [];
+  if(c.range_selection && (![el('first'),el('last')].every(input=>/^[0-9]+$/.test(input.value))||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<Number(el('first').min)||hi>Number(el('last').max)||lo>hi))return countOnly?0:[];
   const now=Date.now();
-  if(sortOrder.startsWith('date'))return shown.filter(r=>(!c.range_selection || (r.serial_number>=lo && r.serial_number<=hi)) && eligible(r,now));
-  const descending=(sortOrder||model.cfg.display.row_order)==='serial_descending';
+  // The unsorted selection index is always ascending, even in discovery order.
+  if(!countOnly && sortOrder.startsWith('date'))return shown.filter(r=>(!c.range_selection || (r.serial_number>=lo && r.serial_number<=hi)) && eligible(r,now));
+  const items=countOnly?serialIndex:shown;
+  const descending=!countOnly && (sortOrder||model.cfg.display.row_order)==='serial_descending';
   function boundary(value,after){
-    let start=0,end=shown.length;
+    let start=0,end=items.length;
     while(start<end){
-      const mid=Math.floor((start+end)/2),serial=shown[mid].serial_number;
+      const mid=Math.floor((start+end)/2),serial=items[mid].serial_number;
       if((descending?serial>value:serial<value)||(after&&serial===value))start=mid+1;
       else end=mid;
     }
     return start;
   }
   const start=c.range_selection?boundary(descending?hi:lo,false):0;
-  const end=c.range_selection?boundary(descending?lo:hi,true):shown.length;
-  return shown.slice(start,end).filter(r=>eligible(r,now));
+  const end=c.range_selection?boundary(descending?lo:hi,true):items.length;
+  if(countOnly && now<nextExpiry)return end-start;
+  const active=items.slice(start,end).filter(r=>eligible(r,now));
+  return countOnly?active.length:active;
 }
 function selection(){
   selectionRevision++;
-  selectedNumbers=new Set(selected().map(r=>r.serial_number));
-  const n=selectedNumbers.size;
-  for(const row of el('rows').rows)row.classList.toggle('selected',selectedNumbers.has(Number(row.dataset.serial)));
+  const n=selected(true);
+  const lo=el('first').valueAsNumber,hi=el('last').valueAsNumber;
+  isSelected=serial=>n>0 && (!model.cfg.copy.range_selection || (serial>=lo && serial<=hi));
+  for(const row of el('rows').rows)row.classList.toggle('selected',isSelected(Number(row.dataset.serial)));
   el('fallback').hidden=true;el('fallback').value='';el('feedback').textContent='';
   el('selection').textContent=n+' selected'+(!n && shown.length && model.cfg.copy.range_selection ? ' · Enter a whole-number range containing an available serial.' : '');el('whatsapp').disabled=el('copy').disabled=!model.cfg.copy.enabled||n===0;
 }
+let redrawViewport=null;
 function mountRows(body,records,makeRow,threshold,reset){
   const viewport=body.closest('div');
   const virtual=threshold && records.length>=threshold;
@@ -652,11 +726,13 @@ function mountRows(body,records,makeRow,threshold,reset){
   viewport.classList.toggle('virtual',!!virtual);
   if(reset)viewport.scrollTop=0;
   let previous=-1;
+  const pool=new Map();
   function draw(){
     const start=virtual?Math.max(0,Math.min(records.length-1,Math.floor(viewport.scrollTop/height))-8):0;
     if(start===previous)return;
     previous=start;
     const end=virtual?Math.min(records.length,start+Math.ceil(innerHeight/height)+20):records.length;
+    for(const i of pool.keys())if(i<start || i>=end)pool.delete(i);
     const fragment=document.createDocumentFragment();
     function space(size){
       if(!size)return;
@@ -668,6 +744,10 @@ function mountRows(body,records,makeRow,threshold,reset){
     }
     space(start);
     for(let i=start;i<end;i++){
+      if(pool.has(i)){
+        fragment.append(pool.get(i));
+        continue;
+      }
       const tr=makeRow(records[i]);
       if(!virtual){
         for(const td of tr.cells)td.dataset.label=labels[td.cellIndex];
@@ -678,15 +758,17 @@ function mountRows(body,records,makeRow,threshold,reset){
           content.append(...td.childNodes);
           td.append(content);
         }
+        pool.set(i,tr);
         tr.setAttribute('aria-rowindex',i+2);
       }
-      if(body.id==='rows' && selectedNumbers.has(records[i].serial_number))tr.classList.add('selected');
+      if(body.id==='rows' && isSelected(records[i].serial_number))tr.classList.add('selected');
       fragment.append(tr);
     }
     space(records.length-end);
     body.replaceChildren(fragment);
   }
   body.closest('table').setAttribute('aria-rowcount',records.length+1);
+  redrawViewport=virtual?()=>{previous=-1;draw();}:null;
   viewport.onscroll=virtual?draw:null;
   draw();
 }
@@ -734,6 +816,7 @@ function render(reset=false){
   }
   const list=filterRows(byDay.get(day),meta.columns);
   const lo=list[0]?.serial_number,hi=list.at(-1)?.serial_number;
+  serialIndex=list;
   shown=orderRows(list,sortOrder||display.row_order);
   const key=JSON.stringify([model.version,dataset,today,day,list.length,outsideWindow,feedCount,days.map(d=>[d,byDay.get(d).length]),lo,hi]);
   if(!reset && signature===key)return;
@@ -816,12 +899,15 @@ function formatCopy(rows, columns, cfg){
     if(!details)return k;
     return k.split('_').map(word=>word==='url'?'URL':word.charAt(0).toUpperCase()+word.slice(1)).join(' ');
   });
+  const prefixes=keys.map((k,i)=>{
+    const sep=Object.hasOwn(c.field_key_value_separators??{},k)
+      ? c.field_key_value_separators[k] : (details?': ':c.key_value_separator);
+    return c.include_column_names?labels[i]+sep:'';
+  });
   const lines=rows.map(r=>{
     const values=keys.map((k,i)=>{
       const value=text(r.fields[k]).replace(/[\r\n\u2028\u2029]+/g,' ');
-      const sep=Object.hasOwn(c.field_key_value_separators??{},k)
-        ? c.field_key_value_separators[k] : (details?': ':c.key_value_separator);
-      return c.include_column_names?labels[i]+sep+value:value;
+      return prefixes[i]+value;
     });
     if(details){
       if(c.include_serial_number)values.unshift(cfg.application.record_name+' '+r.serial_number);
@@ -940,7 +1026,11 @@ setInterval(()=>{
     tick();
   }
 },1000);
-window.addEventListener('resize',()=>{signature='';render();});
+let resizeFrame;
+window.addEventListener('resize',()=>{
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame=requestAnimationFrame(()=>redrawViewport?.());
+});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
 }
 await unlock();

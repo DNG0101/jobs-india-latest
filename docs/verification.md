@@ -22,3 +22,17 @@ The interruption test deliberately raises a write error. Earlier runs can theref
 - The deployment workflow uses standard GitHub-hosted public runners. Account-wide storage, bandwidth and future billing rules are outside this repository's control. The [operating budgets](configuration.md) bound local artifacts and checkpoint size.
 - Previously committed history can outlive active data. Recovery after runner loss is limited to confirmed remote checkpoints. Identity matching depends on reliable source IDs, URLs or sufficiently distinct fingerprint fields.
 - The destructive failure cases run against temporary state. Live verification checked ordinary scraping, recovery and deployment without deliberately taking the public site offline.
+
+## Output and performance checks
+
+The regression in tests/integration/test_optimizations.py compares every public JSON filename and byte with a known digest from commit 98e03e6 using frozen, synthetic input across two dates. Other tests cover conversion rollback, identity reuse, impending expiry, pending work and invalidation of the unchanged-build shortcut. The Firefox checks exercise a mixed deployment and verify that a previously validated, unchanged date needs only one download. They also compare clipboard and WhatsApp content exactly.
+
+A local five-pair measurement compared 98e03e6 with the compact registry. Each pair inserted 5,000 unique synthetic direct jobs and replayed all of them once in a separate on-disk database with the same config and local checkpoint policy. Median insert time changed from 0.405 to 0.391 seconds. Median repeat time changed from 0.247 to 0.148 seconds. Total SQLite file size changed from 6,742,016 to 4,464,640 bytes. These figures exclude source access, Git transport and deployment. SQLite reuses free pages, so an existing small file may initially keep its size.
+
+The standard **Test JSON platform** workflow also runs the offline suite and tests/performance.py. Use the workflow summary and benchmark logs to compare future runs. Timings depend on runner load.
+
+## Unchanged scheduled checks
+
+A direct-search schedule may skip worker launch and site generation only after validation, restore, retention cleanup and scheduler admission. Its last staged fingerprint must match the exact code revision, SQLite bytes, publication digest and relevant scraped status. Pending or interrupted work, changing data, upcoming expiration within the 20-minute job budget and manual modes keep the full path. Repository checks, reservation persistence, final health checks and summaries still run. The saved-file adapter fetches the history it needs. Active checks use the same one-response and checkpoint rules as before.
+
+No automatic rollback can safely replace a newer checkpoint with older data. Recovery retries a verified current build. Invalid releases stop before deployment. The last valid in-memory browser view remains available during refresh errors and continues to expire records.

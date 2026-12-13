@@ -58,10 +58,11 @@ def report():
     start=int(env.get("EXEC_STARTED",end))
     metrics=observations()
     state={}
-    active=today=None
+    active=today=storage=None
     if env.get("POST")=="success":
         directory=CHECKOUT/"data"
         state=scheduler_state(json.loads((directory/"scheduler.json").read_bytes()))
+        storage=(directory/"ledger.sqlite3").stat().st_size
         uri=(directory/"ledger.sqlite3").resolve().as_uri()+"?mode=ro"
         with closing(sqlite3.connect(uri,uri=True)) as db:
             counts=public_counts(db,load_config(),int(end))
@@ -90,6 +91,8 @@ def report():
         "Committed checkpoints":metrics.get("checkpoints",0),
         "Unprocessed valid candidates":valid-processed if valid is not None and (progress or not valid) else default,
         "Expired records removed":metrics.get("expired"),"Empty date files removed":metrics.get("removed_dates",0 if pub=="SKIPPED" else None),
+        "Unchanged heartbeat":env.get("IDLE")=="true",
+        "Ledger capacity used (%)":round(storage*100/(16*1024**2),2) if storage else None,
         "Current active records":active,"Today’s active records":today,
         "Last successful scraping time":stamp(state.get("last_success")),"Next automatic scrape eligible":stamp(state.get("next_eligible")),
         "Run mode":env.get("MODE"),

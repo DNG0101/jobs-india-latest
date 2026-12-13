@@ -83,7 +83,7 @@ def fetch_configured(source, limits, decode):
         headers["Authorization"]="Bearer "+token
     body=None
     if source["request_body"] is not None:
-        body=json.dumps(source["request_body"]).encode()
+        body=json.dumps(source["request_body"],separators=(",",":"),allow_nan=False).encode()
         headers.setdefault("Content-Type","application/json")
     limit=limits["maximum_response_size_mb"]*1024**2
     decoded_limit=limits["maximum_decompressed_size_mb"]*1024**2

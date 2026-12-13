@@ -18,7 +18,7 @@ from .scheduler import load as scheduler_state
 from .state import TTL
 from .validation import CREDENTIAL, PRIVATE_KEY
 
-ASSETS = ("index.html", "app.js", "style.css", "favicon.svg", "404.html", "site/index.html")
+ASSETS = ("index.html", "app.js", "parse.js", "style.css", "favicon.svg", "404.html", "site/index.html")
 DATA = {"date-window.json": dict, "records.json": dict, "jobs.json": list, "direct-jobs.json": list}
 
 
@@ -144,11 +144,14 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     dates=sorted(groups,reverse=True)
     for day in dates:
         parts[day]={"date":day,"records":sorted(groups[day],key=lambda r:(r["serial_number"],r["dataset"]))}
-    version=sha(encoded({"counts":dict(counts),"parts":{k:sha(encoded(v)) for k,v in parts.items()}}))
+    # Encode large date partitions once. The envelope must remain byte-identical.
+    parts={k:encoded(v) for k,v in parts.items()}
+    version=sha(encoded({"counts":dict(counts),"parts":{k:sha(v) for k,v in parts.items()}}))
+    prefix=encoded(dict(schema_version=1,snapshot=version))[:-2]+b","
     files={}
     hashes={}
-    for name,body in parts.items():
-        blob=encoded(dict(schema_version=1,snapshot=version,**body))
+    for name in list(parts):
+        blob=prefix+parts.pop(name)[1:]
         hashes[name]=sha(blob)
         files["data/"+name+".json"]=blob
     files["data/dates.json"]=encoded(dict(schema_version=1,snapshot=version,dates=dates,counts=dict(counts),hashes=hashes))

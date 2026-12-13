@@ -23,3 +23,9 @@ At each maintenance run an indexed SQL delete removes every active payload whose
 Only hashes, internal identity keys and day high-water marks are needed after active payload deletion. SQLite secure deletion clears freed payload bytes in the current database. Git history, source snapshots, old deployment artifacts, caches, downloads and previously copied text have separate lifetimes. The registry is never automatically truncated; the configured repository budget stops oversized writes and requires operator attention.
 
 Active expiry removes public fields from the current dataset. Old Git revisions, clones and previously deployed files can retain them. The permanent hash registry grows with distinct identifiers, and Git retains historical snapshots. The 16 MiB ledger limit bounds active storage. Reaching a storage limit requires maintenance before further growth. Only map fields approved for permanent public disclosure.
+
+## Compact registry
+
+SQLite user version 3 stores SHA-256 keys as 32-byte blobs. The state.json manifest still describes the same three-file checkpoint format. Before the first version 3 checkpoint, the runner opens the older database locally and verifies integrity. It converts the keys in one transaction, checks constraints again and compares a SHA-256 digest over the ordered registry and every owner against the original. Any mismatch rolls back the conversion. This preserves the full SHA-256 values. No job body, active lifetime or daily counter is rewritten by the conversion.
+
+A previous binary that only reads SQLite versions 1 and 2 cannot open a version 3 checkpoint. For a frontend rollback, revert just the affected frontend files on main and retain the current state reader. For a backend failure, pause scraping, retain the latest checkpoint and use compatible code to recover. Do not overwrite a newer state branch with older data just to roll back the website.

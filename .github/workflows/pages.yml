@@ -39,13 +39,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # checkout@v6.1.0
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
       - name: Validate central configuration
         id: configuration
         run: |
           python3.12 -m src.safe_run validate
           python3.12 -c 'from src.config import load_config; print("secret=" + (load_config()["source"]["authentication_secret_name"] or "UNCONFIGURED_SOURCE_SECRET"))' >> "$GITHUB_OUTPUT"
+          # Only the legacy saved-file adapter replays repository history.
+          if python3.12 -c 'from src.config import load_config; exit(load_config()["source"]["adapter"] != "remotive")'; then
+            timeout 90s git fetch --unshallow --no-tags origin main
+          fi
       - name: Test the pipeline
         if: (github.event_name == 'push' && inputs.mode != 'recovery') || inputs.mode == 'test'
         run: |
@@ -75,7 +79,7 @@ jobs:
         run: timeout --kill-after=5s 90s python3.12 -m src.safe_run recovery rebuild
       - name: Process eligible inputs or maintain checkpoint
         id: process
-        if: steps.plan.outcome == 'success' && inputs.mode != 'recovery'
+        if: steps.plan.outcome == 'success' && steps.plan.outputs.idle != 'true' && inputs.mode != 'recovery'
         env:
           MODE: ${{ inputs.mode || 'publication' }}
           FETCH: ${{ steps.plan.outputs.fetch }}
@@ -99,11 +103,11 @@ jobs:
             timeout --kill-after=5s 45s python3.12 -m src.safe_run main --recover-interruption
           fi
       - name: Confirm completed processing checkpoint
-        if: steps.plan.outcome == 'success'
+        if: steps.plan.outcome == 'success' && steps.plan.outputs.idle != 'true'
         run: python3.12 -m src.safe_run checkpoint
       - name: Stage public content and check deployment eligibility
         id: stage
-        if: steps.plan.outcome == 'success'
+        if: steps.plan.outcome == 'success' && steps.plan.outputs.idle != 'true'
         env:
           MODE: ${{ inputs.mode || 'publication' }}
           SOURCE_TOKEN: ${{ secrets[steps.plan.outputs.secret] }}
@@ -203,6 +207,7 @@ jobs:
         if: always()
         env:
           MODE: ${{ inputs.mode || 'publication' }}
+          IDLE: ${{ steps.plan.outputs.idle }}
           CONFIG_OK: ${{ steps.configuration.outcome }}
           PLAN: ${{ steps.plan.outcome }}
           FETCH: ${{ steps.plan.outputs.fetch }}
