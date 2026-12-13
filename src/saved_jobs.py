@@ -1,5 +1,5 @@
 """Rebuild the deployed list from direct-job snapshots on main's first-parent history."""
-from .errors import ExtractionError
+from .errors import ExtractionError, RecordValidationError
 from .watchdog import progress as signal_progress
 import json
 import subprocess
@@ -40,24 +40,33 @@ def replace_mode(blob):
 
 def direct_job(hit):
     """Project an authorized search hit without visiting the application URL."""
-    if type(hit["is_blurred"]) is not bool:
-        raise ValueError()
+    if not isinstance(hit,dict) or type(hit.get("is_blurred")) is not bool:
+        raise RecordValidationError.issue("Expected boolean is_blurred")
     if not hit["is_blurred"]:
         return None
-    fields=hit["_formatted"]
-    job={key:fields[key] for key in
-         ("title","company_name","skills","seniority","job_type","locations","url")}
-    if not all(isinstance(job[k],str) and job[k].strip() for k in ("title","company_name")):
-        raise ValueError()
+    fields=hit.get("_formatted")
+    if not isinstance(fields,dict):
+        raise RecordValidationError.issue("Missing or invalid _formatted object")
+    job={}
+    for key in ("title","company_name","skills","seniority","job_type","locations","url"):
+        if key not in fields:
+            raise RecordValidationError.issue("Missing _formatted."+key)
+        job[key]=fields[key]
+    for key in ("title","company_name"):
+        if not isinstance(job[key],str) or not job[key].strip():
+            raise RecordValidationError.issue("Empty or invalid _formatted."+key)
     stamp=hit.get("discovered_on",fields.get("discovered_on"))
-    datetime.strptime(stamp,"%Y-%m-%d %H:%M:%S")
+    try:
+        datetime.strptime(stamp,"%Y-%m-%d %H:%M:%S")
+    except (TypeError,ValueError):
+        raise RecordValidationError.issue("Invalid discovered_on, expected YYYY-MM-DD HH:MM:SS") from None
     job["discovered_on"]=stamp
     job["_source_id"]=hit.get("id",fields.get("id"))
     if job["_source_id"] is not None and type(job["_source_id"]) not in (str,int):
-        raise ValueError()
+        raise RecordValidationError.issue("Invalid job ID type")
     url=canonical_url(job["url"])
     if not url or any(ord(ch)<=32 or ch=="\\" for ch in url):
-        raise ValueError()
+        raise RecordValidationError.issue("Invalid _formatted.url")
     public_fields(job)
     if "remotive.com" in url.lower():
         return None
@@ -78,8 +87,8 @@ def matching_jobs(payload, faults=None):
             ordinal+=1
             try:
                 job=direct_job(hit)
-            except (TypeError,KeyError,ValueError):
-                faults.reject(ordinal,"invalid saved job fields, discovery date, ID or URL")
+            except (TypeError,KeyError,ValueError) as exc:
+                faults.reject(ordinal,getattr(exc,"safe_detail","Invalid saved job"))
                 continue
             if job is not None:
                 yield job

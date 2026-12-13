@@ -105,3 +105,20 @@ class OutputParity(unittest.TestCase):
     def test_preoptimization_json_bytes(self):
         # Computed independently with 98e03e6 on this two-day replay.
         self.assertEqual(snapshot_digest(),"805433c4e61f4c6b1be79a81833cb3cd8ea1368f448097fdccfaf01b63defe05")
+
+    def test_diagnostics_identify_fields_without_record_values(self):
+        from src.saved_jobs import direct_job
+        from src.errors import RecordValidationError
+        fields=dict(title="Private sample",company_name="Example",skills=[],seniority="senior",
+                    job_type="contract",locations="India",url="https://example.org/job")
+        base=dict(is_blurred=True,_formatted=fields,discovered_on="2026-12-01 12:30:00")
+        missing=fields.copy()
+        del missing["skills"]
+        for changes,field in [({"is_blurred":1},"is_blurred"),({"_formatted":None},"_formatted"),
+                              ({"_formatted":missing},"skills"),({"_formatted":dict(fields,title="")},"title"),
+                              ({"id":[]},"ID"),({"discovered_on":"Private sample"},"discovered_on"),
+                              ({"_formatted":dict(fields,url="Private sample")},"url")]:
+            with self.subTest(field=field),self.assertRaises(RecordValidationError) as failure:
+                direct_job(dict(base,**changes))
+            self.assertIn(field,failure.exception.safe_detail)
+            self.assertNotIn("Private sample",str(failure.exception))
