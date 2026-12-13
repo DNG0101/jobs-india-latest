@@ -53,8 +53,16 @@ SEARCH_API = "https://remotive.com/api/v2/jobs/search/"
 
 # Only direct search supports these extra facets. The legacy public feed
 # cannot apply them and continues to reject unsupported parameters.
-FACETS={"skills":"skills","experience":"seniority","employment-type":"job_type","industry":"industry"}
-SEARCH_FILTERS={"location","lang","skillsOperator",*FACETS}
+# Emit the browser's facet order independently of the URL query order.
+FACETS={
+    "employment-type":"job_type",
+    "experience":"seniority",
+    "location":"location_filters",
+    "industry":"industry",
+    "lang":"lang",
+    "skills":"skills",
+}
+SEARCH_FILTERS={"skillsOperator",*FACETS}
 
 
 def search_urls(value):
@@ -86,9 +94,12 @@ def search_entry(url):
     operator=query.get("skillsOperator",["or"])[0].lower()
     if operator not in ("and","or") or ("skillsOperator" in query and "skills" not in query):
         raise ExtractionError("Invalid skills operator")
-    facets=[["location_filters:"+query["location"][0].strip()],["lang:"+query["lang"][0].strip()]]
+    facets=[]
     for param,facet in FACETS.items():
         if param not in query:
+            continue
+        if param in ("location","lang"):
+            facets.append([facet+":"+query[param][0].strip()])
             continue
         values=list(dict.fromkeys(item.strip() for item in query[param][0].split(",")))
         if not all(values):

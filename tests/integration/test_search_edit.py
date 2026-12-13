@@ -75,22 +75,28 @@ class SearchEdit(unittest.TestCase):
         self.assertEqual(urls,[self.a,url])
         first,second=search_body(urls)["requests"]
         self.assertEqual(first,search_body([self.a])["requests"][0])
-        filters=second["params"]["facetFilters"]
-        self.assertEqual(filters[:4],[["location_filters:India"],["lang:en"],
-                         ["seniority:entry-level","seniority:junior"],["job_type:full-time"]])
-        self.assertEqual(len(filters[4]),14)
-        self.assertEqual(filters[4][3:5],["industry:Logistics & Supply Chain","industry:Translation & Localization"])
+        browser=json.loads(Path("tests/fixtures/industry-request.json").read_text())
+        self.assertEqual(search_body(url),browser)
+        self.assertEqual(second,browser["requests"][0])
         with self.assertRaisesRegex(ValueError,"already exists"):
             self.edit("add",2,url.replace("+","%20"))
 
     def test_industry_combines_with_required_skills(self):
         from src.remotive import search_entry
         url=self.a+"%2Cpython&skillsOperator=and&industry=Healthcare"
-        self.assertEqual(search_entry(url)["params"]["facetFilters"][2:],
-                         [["skills:sql"],["skills:python"],["industry:Healthcare"]])
+        self.assertEqual(search_entry(url)["params"]["facetFilters"],
+                         [["location_filters:India"],["industry:Healthcare"],["lang:en"],
+                          ["skills:sql"],["skills:python"]])
 
     def test_invalid_filter_values(self):
         for suffix in ("industry=IT%2C","employment-type=","experience=junior&experience=senior",
                        "industry=%GG","industry=%FF","industry=IT%00"):
             with self.subTest(suffix=suffix),self.assertRaises(ValueError):
                 self.edit("add",1,self.a+"&"+suffix)
+
+    def test_browser_payload_independent_of_query_order(self):
+        from src.remotive import search_body
+        base,query=Path("tests/fixtures/industry-url.txt").read_text().strip().split("?")
+        reordered=base+"?"+"&".join(reversed(query.split("&")))
+        expected=json.loads(Path("tests/fixtures/industry-request.json").read_text())
+        self.assertEqual(search_body([reordered,base+"?"+query]),expected)
