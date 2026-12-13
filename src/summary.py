@@ -26,6 +26,8 @@ def outcomes(env,metrics,progress,state):
         scrape="TIMED_OUT"
     elif process and process!="0":
         scrape="PARTIAL_SUCCESS" if progress.get("accepted") or progress.get("returned") or progress.get("updated") else "FAILED"
+    elif metrics.get("incomplete"):
+        scrape="PARTIAL_SUCCESS"
     elif progress.get("invalid") or progress.get("conflicts") or metrics.get("invalid"):
         scrape="PARTIAL_SUCCESS" if progress.get("processed") else "FAILED"
     elif metrics.get("requests"):
@@ -111,6 +113,20 @@ def report():
         if isinstance(value,float):
             value=round(value,6)
         lines.append(f"| {name} | {value if value is not None else '—'} |")
+    if "search_groups" in metrics:
+        groups=metrics["search_groups"]
+        expected=metrics["search_expected"]
+        lines.extend(["","### Search results before deduplication",
+                      f"Usable groups {sum(g['ok'] for g in groups)} of {expected} requested.",
+                      "Numbers follow unique browser URL order." if len(groups)==expected else
+                      "Response positions only. A short response cannot identify which URL was omitted.",
+                      "", "| Position | Status | Hits | Valid | Filtered | Invalid |",
+                      "|---|---|---|---|---|---|"])
+        for i,g in enumerate(groups,1):
+            if g["ok"]:
+                lines.append(f"| {i} | OK | {g['hits']} | {g['valid']} | {g['filtered']} | {g['invalid']} |")
+            else:
+                lines.append(f"| {i} | Invalid group | — | — | — | — |")
     result="\n".join(lines)
     print(result)
     if logging["workflow_summary"]:

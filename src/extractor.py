@@ -131,15 +131,29 @@ def project_response(file, c, batch, faults=None):
         batch.append((ident,projected))
 
     start=time.perf_counter()
-    groups=visit_records(file,e,c["safety"]["maximum_json_depth"],visit)
     if c["source"]["api_url"]==SEARCH_API:
         expected=len(search_body(c["source"]["search_url"])["requests"])
+        stats=[]
+        previous=(0,len(batch),faults.count)
+
+        def group_done(ok):
+            nonlocal previous
+            current=(ordinal,len(batch),faults.count)
+            hits,valid,invalid=(x-y for x,y in zip(current,previous))
+            previous=current
+            stats.append(dict(ok=ok,hits=hits,valid=valid,invalid=invalid,filtered=hits-valid-invalid))
+
+        groups=visit_records(file,e,c["safety"]["maximum_json_depth"],visit,
+                             group_done=group_done,expected=expected)
         print(f"Search result groups received {groups} of {expected}")
-        if groups>expected or not groups:
-            raise ExtractionError.issue("Unexpected number of search result groups")
+        emit(search_groups=stats,search_expected=expected,incomplete=groups!=expected)
+        if not groups:
+            raise ExtractionError.issue("No usable search result groups")
         if groups<expected:
             print("::warning::Incomplete search response. Preserving previously matched jobs.")
             faults.incomplete=True
+    else:
+        visit_records(file,e,c["safety"]["maximum_json_depth"],visit)
     emit(total=ordinal,valid=len(batch),invalid=faults.count,parsing=time.perf_counter()-start-extraction,
          extraction=extraction)
     if faults.count and not len(batch):

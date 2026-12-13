@@ -154,7 +154,7 @@ class SearchPOST(unittest.TestCase):
                 state=scheduler.load()
                 state.update(outstanding_request=True,last_run="123",last_attempt=int(time.time()))
                 write_json(scheduler.PATH,state)
-                results=[dict(hits=[hit(k) for k in group]) for group in groups]
+                results=[dict(hits=[hit(k) for k in group]) if group is not None else {"error":"unavailable"} for group in groups]
                 response=BytesIO(json.dumps(dict(result=dict(results=results))).encode())
                 response.status=200
                 response.headers=Message()
@@ -183,6 +183,8 @@ class SearchPOST(unittest.TestCase):
             self.assertEqual(run([b,a]),merged)
             self.assertEqual(run([b,a,c]),merged)
             self.assertEqual(run([b,a,c],["E"]),merged+[(5,"E")])
+            self.assertTrue(scheduler.load()["partial"])
+            self.assertEqual(run([b,a,c],["E",None,"C"]),merged+[(5,"E")])
             self.assertTrue(scheduler.load()["partial"])
             self.assertEqual(run([b,a,c],["E","","C"]),[(4,"C"),(5,"E")])
             self.assertFalse(scheduler.load()["partial"])
@@ -272,3 +274,63 @@ class SearchPOST(unittest.TestCase):
             self.assertEqual(scrape(172800,a,copy,observation("A",201)),third[1:])
             self.assertEqual(scrape(259200,a,copy,observation("D",4)),
                              [("2026-12-05",1,"D",start+259200)])
+
+    def test_multi_search_group_isolation_and_reporting(self):
+        from src.validation import RecordFaults
+        from src.metrics import observations
+        from src.summary import outcomes
+        from pathlib import Path
+        from itertools import permutations
+        url=self.source["search_url"]
+        self.source["search_url"]=[url,url.replace("sql","aws"),url.replace("sql","python")]
+        fields=dict(title="Test",company_name="Example",skills=[],seniority="junior",
+                    job_type="full-time",locations="India",url="https://example.org/job")
+        hit=dict(is_blurred=True,id=1,_formatted=fields,discovered_on="2026-12-12 07:00:00")
+        good=dict(hits=[hit,dict(hit,is_blurred=False),dict(hit,_formatted=dict(fields,url="invalid"))])
+        empty=dict(hits=[])
+        for bad in (None,{},{"error":"blocked"},{"hits":None},{"hits":{}},{"hits":[hit],"error":"failed"}):
+            for groups in permutations((good,empty,bad)):
+                pos=groups.index(good)
+                with self.subTest(bad=bad,pos=pos), tempfile.TemporaryDirectory() as tmp, \
+                     patch.dict(os.environ,{"SCRAPER_METRICS":str(Path(tmp)/"metrics")}), \
+                     tempfile.TemporaryFile() as file, ReverseBatch() as batch:
+                    file.write(json.dumps(dict(result=dict(results=groups))).encode())
+                    faults=RecordFaults("live")
+                    self.assertEqual(project_response(file,self.cfg,batch,faults),1)
+                    self.assertTrue(faults.incomplete)
+                    self.assertEqual(len(batch),1)
+                    metrics=observations()
+                    self.assertEqual(metrics["search_expected"],3)
+                    stats=metrics["search_groups"]
+                    self.assertEqual(stats[pos],dict(ok=True,hits=3,valid=1,invalid=1,filtered=1))
+                    self.assertFalse(stats[groups.index(bad)]["ok"])
+                    self.assertTrue(stats[groups.index(empty)]["ok"])
+                    self.assertEqual(outcomes({"PROCESS":"0"},metrics,{},{} )[1],"PARTIAL_SUCCESS")
+
+    def test_search_envelope_must_be_valid(self):
+        for raw in (b'[]',b'[null]',b'{"0":{"hits":[]}}',b'[{"hits":[]},{"hits":[]}]',
+                    b'[{"hits":[]},{"hits":',b'[{"hits":[],"hits":[]}]'):
+            with self.subTest(raw=raw),tempfile.TemporaryFile() as file,ReverseBatch() as batch:
+                file.write(b'{"result":{"results":'+raw+b'}}')
+                with self.assertRaises(ValueError):
+                    project_response(file,self.cfg,batch)
+
+    def test_all_filter_subsets_and_operators(self):
+        from itertools import combinations
+        base="https://remotive.com/remote-jobs?location=India&lang=en"
+        choices={"employment-type=full-time":["job_type:full-time"],
+                 "experience=junior%2Csenior":["seniority:junior","seniority:senior"],
+                 "industry=IT%2CAI":["industry:IT","industry:AI"]}
+        urls=[]
+        for size in range(4):
+            for subset in combinations(choices,size):
+                for skills in ("","&skills=sql,aws&skillsOperator=and","&skills=sql,aws&skillsOperator=or"):
+                    url=base+skills+"".join("&"+k for k in subset)
+                    urls.append(url)
+                    params=search_body(url)["requests"][0]["params"]
+                    expected=[["location_filters:India"],["lang:en"]]+[choices[k] for k in subset]
+                    if skills:
+                        expected+=([["skills:sql"],["skills:aws"]] if skills.endswith("and")
+                                   else [["skills:sql","skills:aws"]])
+                    self.assertCountEqual(params["facetFilters"],expected)
+        self.assertEqual(len(search_body(urls+urls[::-1])["requests"]),24)

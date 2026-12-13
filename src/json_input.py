@@ -4,6 +4,8 @@ from .watchdog import progress as signal_progress
 import json
 import re
 from functools import lru_cache
+from struct import Struct
+from tempfile import SpooledTemporaryFile
 from mmap import ACCESS_READ, mmap
 
 SPACE = re.compile(rb"[ \t\r\n]*")
@@ -126,12 +128,71 @@ class Reader:
             raise JSONParsingError("Trailing JSON content or unmatched records_path")
 
 
-def visit_records(file, extraction, max_depth, visit):
+HIT_RANGE = Struct("<QQ")
+
+
+class SearchReader(Reader):
+    """Validate each result envelope before decoding hits, including late errors."""
+
+    def __init__(self,data,depth,visit,group_done,expected):
+        super().__init__(data,"result.results.*.hits","array",depth,visit)
+        self.group_done=group_done
+        self.expected=expected
+        self.position=0
+        self.in_hits=False
+        self.offsets=None
+
+    def walk(self,remaining,depth=0,emit=False,key=None):
+        # Only the configured search endpoint uses this fixed envelope.
+        if remaining==("*","hits") and self.peek()!=b"[":
+            raise JSONParsingError.issue("Expected result.results array")
+        if remaining==("hits",):
+            self.position+=1
+            if self.position>self.expected:
+                raise JSONParsingError.issue("More search groups than requested")
+            # Buffer offsets only. An error may follow the hits member.
+            self.bad=self.peek()!=b"{"
+            self.has_hits=False
+            with SpooledTemporaryFile(max_size=64*1024) as offsets:
+                self.offsets=offsets
+                super().walk(SKIP,depth)
+                valid=not self.bad and self.has_hits
+                self.found=True
+                if valid:
+                    self.collections+=1
+                    offsets.seek(0)
+                    while pair:=offsets.read(HIT_RANGE.size):
+                        signal_progress()
+                        start,end=HIT_RANGE.unpack(pair)
+                        self.visit(None,json.loads(self.data[start:end].decode("utf-8"),parse_constant=reject_constant))
+                self.group_done(valid)
+            self.offsets=None
+            return
+        if self.offsets is not None and depth==4 and key=="error" and self.peek() not in (b"n",b"f"):
+            self.bad=True
+        if self.offsets is not None and depth==4 and key=="hits" and self.peek()==b"[":
+            self.has_hits=True
+            self.in_hits=True
+            super().walk(SKIP,depth)
+            self.in_hits=False
+            return
+        if depth==5 and self.in_hits:
+            start=self.pos
+            super().walk(SKIP,depth)
+            self.offsets.write(HIT_RANGE.pack(start,self.pos))
+            return
+        super().walk(remaining,depth,emit,key)
+
+
+def visit_records(file, extraction, max_depth, visit, *, group_done=None, expected=None):
     if not file.seek(0,2):
         raise JSONParsingError("Empty JSON response")
     with mmap(file.fileno(),0,access=ACCESS_READ) as data:
         try:
-            reader=Reader(data,extraction["records_path"],extraction["record_structure"],max_depth,visit)
+            if group_done is None:
+                reader=Reader(data,extraction["records_path"],extraction["record_structure"],max_depth,visit)
+            else:
+                reader=SearchReader(data,max_depth,visit,group_done,expected)
             reader.run()
             return reader.collections
         except (UnicodeDecodeError,json.JSONDecodeError):
