@@ -3,7 +3,6 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
 
 from .config import unique, validate
 from .remotive import SEARCH_API, search_entry
@@ -36,11 +35,6 @@ def change(raw, revision, inputs):
         urls.pop(index)
     elif (action == "add" and index == len(urls)) or (action == "edit" and index < len(urls)):
         url = inputs["url"].strip()
-        if (not url.startswith("https://remotive.com/remote-jobs?") or "#" in url
-                or any(c.isspace() or c == chr(92) for c in url)
-                or any(k not in {"location","skills","lang","skillsOperator"} or not v.strip()
-                       for k,v in parse_qsl(urlsplit(url).query, keep_blank_values=True))):
-            raise ValueError("Use a public Remotive search with location, lang and skills.")
         entry = search_entry(url)
         if any(search_entry(old) == entry for i,old in enumerate(urls) if i != index):
             raise ValueError("This search already exists.")

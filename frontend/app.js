@@ -235,12 +235,20 @@ function setupSearchEditor(dayAt){
   }
   function inspect(value){
     try{
-      const url=new URL(value), q=url.searchParams;
-      if(!value.startsWith('https://remotive.com/remote-jobs?') || /[\s#\\]/.test(value)
-        || !q.get('location')?.trim() || !q.get('lang')?.trim()
-        || !q.get('skills')?.split(',').some(x=>x.trim())
-        || !['or','and'].includes((q.get('skillsOperator')??'or').toLowerCase()))return false;
-      return [...q.keys()].every(k=>['location','lang','skills','skillsOperator'].includes(k) && q.getAll(k).length===1);
+      if(!value.startsWith('https://remotive.com/remote-jobs?') || /[\s#\\]|%(?![\da-f]{2})/i.test(value))return false;
+      const url=new URL(value),q=url.searchParams;
+      decodeURIComponent(url.search);
+      if(!q.has('location') || !q.has('lang') || url.search.slice(1).split('&').some(v=>!v))return false;
+      const lists=['skills','experience','employment-type','industry'];
+      for(const [key,raw] of q){
+        if(q.getAll(key).length!==1 || !raw.trim() || /[\u0000-\u001f]/.test(raw))return false;
+        if(lists.includes(key)){
+          if(raw.split(',').some(v=>!v.trim()))return false;
+        }else if(key==='skillsOperator'){
+          if(!q.has('skills') || !['or','and'].includes(raw.toLowerCase()))return false;
+        }else if(!['location','lang'].includes(key))return false;
+      }
+      return true;
     }catch{return false;}
   }
   async function readConfig(){
@@ -358,7 +366,7 @@ function setupSearchEditor(dayAt){
     const expected=current.urls.slice();
     if(operation==='delete')expected.splice(index,1);
     else{
-      if(!inspect(url)){status.textContent='Enter a valid Remotive URL with location, lang, skills and optional skillsOperator.';return;}
+      if(!inspect(url)){status.textContent='Use a Remotive search with location and lang. Optional filters include skills, skillsOperator, experience, employment-type and industry. Use each parameter once.';return;}
       if(expected.includes(url)){status.textContent='This URL is already in the list.';return;}
       expected[index]=url;
     }

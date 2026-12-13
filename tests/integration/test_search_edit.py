@@ -66,3 +66,31 @@ class SearchEdit(unittest.TestCase):
         for bad in ("2025-02-29","",True,10,"20260101","01/01/2026","9999-12-31"):
             with self.subTest(bad=bad),self.assertRaises(ValueError):
                 save(bad)
+
+    def test_industry_search_alongside_skills(self):
+        from src.remotive import search_body
+        url=Path("tests/fixtures/industry-url.txt").read_text().strip()
+        self.cfg=self.edit("add",1,url)
+        urls=self.cfg["source"]["search_url"]
+        self.assertEqual(urls,[self.a,url])
+        first,second=search_body(urls)["requests"]
+        self.assertEqual(first,search_body([self.a])["requests"][0])
+        filters=second["params"]["facetFilters"]
+        self.assertEqual(filters[:4],[["location_filters:India"],["lang:en"],
+                         ["seniority:entry-level","seniority:junior"],["job_type:full-time"]])
+        self.assertEqual(len(filters[4]),14)
+        self.assertEqual(filters[4][3:5],["industry:Logistics & Supply Chain","industry:Translation & Localization"])
+        with self.assertRaisesRegex(ValueError,"already exists"):
+            self.edit("add",2,url.replace("+","%20"))
+
+    def test_industry_combines_with_required_skills(self):
+        from src.remotive import search_entry
+        url=self.a+"%2Cpython&skillsOperator=and&industry=Healthcare"
+        self.assertEqual(search_entry(url)["params"]["facetFilters"][2:],
+                         [["skills:sql"],["skills:python"],["industry:Healthcare"]])
+
+    def test_invalid_filter_values(self):
+        for suffix in ("industry=IT%2C","employment-type=","experience=junior&experience=senior",
+                       "industry=%GG","industry=%FF","industry=IT%00"):
+            with self.subTest(suffix=suffix),self.assertRaises(ValueError):
+                self.edit("add",1,self.a+"&"+suffix)

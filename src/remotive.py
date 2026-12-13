@@ -51,6 +51,12 @@ def collect(payload, location, skills, operator):
 SEARCH_API = "https://remotive.com/api/v2/jobs/search/"
 
 
+# Only direct search supports these extra facets. The legacy public feed
+# cannot apply them and continues to reject unsupported parameters.
+FACETS={"skills":"skills","experience":"seniority","employment-type":"job_type","industry":"industry"}
+SEARCH_FILTERS={"location","lang","skillsOperator",*FACETS}
+
+
 def search_urls(value):
     return list(dict.fromkeys(value if isinstance(value,list) else [value]))
 
@@ -62,27 +68,36 @@ def search_body(value):
         try:
             entry = search_entry(url)
         except ValueError:
-            raise ExtractionError.issue(f"source.search_url[{i}] requires a valid Remotive URL with location, lang and skills") from None
+            raise ExtractionError.issue(f"source.search_url[{i}] requires a valid Remotive search with location, lang and supported filters") from None
         requests.setdefault(json.dumps(entry),entry)
     return dict(requests=list(requests.values()),paywallProfile="custom")
 
 
 def search_entry(url):
-    if urlsplit(url).fragment or any(ord(c)<32 for c in url):
+    if (not isinstance(url,str) or not url.startswith("https://remotive.com/remote-jobs?")
+            or re.search(r"[\s#\\]|%(?![0-9a-fA-F]{2})",url)):
         raise ExtractionError("Invalid search URL")
-    _, _, operator = search_settings(url)
-    query = parse_qs(urlsplit(url).query, keep_blank_values=True)
-    if any(len(values) != 1 for values in query.values()):
-        raise ExtractionError("Repeated search parameters are ambiguous")
-    location = query.get("location", [""])[0].strip()
-    language = query.get("lang", [""])[0].strip()
-    skills = list(dict.fromkeys(item.strip() for item in query.get("skills", [""])[0].split(",")
-                                if item.strip()))
-    if not location or not language or not skills:
-        raise ExtractionError("Expected location, lang and skills in source.search_url")
-    facets = [["location_filters:" + location], ["lang:" + language]]
-    tags = ["skills:" + skill for skill in skills]
-    facets.extend([tags] if operator == "or" else [[tag] for tag in tags])
+    query=parse_qs(urlsplit(url).query,keep_blank_values=True,errors="strict",strict_parsing=True)
+    if query.keys()-SEARCH_FILTERS or not {"location","lang"}<=query.keys():
+        raise ExtractionError("Missing location or lang, or unsupported search filters")
+    for values in query.values():
+        if len(values)!=1 or not values[0].strip() or any(ord(c)<32 for c in values[0]):
+            raise ExtractionError("Repeated or empty search parameter")
+    operator=query.get("skillsOperator",["or"])[0].lower()
+    if operator not in ("and","or") or ("skillsOperator" in query and "skills" not in query):
+        raise ExtractionError("Invalid skills operator")
+    facets=[["location_filters:"+query["location"][0].strip()],["lang:"+query["lang"][0].strip()]]
+    for param,facet in FACETS.items():
+        if param not in query:
+            continue
+        values=list(dict.fromkeys(item.strip() for item in query[param][0].split(",")))
+        if not all(values):
+            raise ExtractionError("Empty search filter value")
+        tags=[facet+":"+item for item in values]
+        if param=="skills" and operator=="and":
+            facets.extend([tag] for tag in tags)
+        else:
+            facets.append(tags)
     params = dict(facetFilters=facets, hitsPerPage=35, page=0, query="", tagFilters="",
                   skillsOperator=operator, locationMode="open")
     return dict(indexName="remotive_unlimited", params=params)

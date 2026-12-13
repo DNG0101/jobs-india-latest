@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory() as temp:
     const account='test-owner-credential';
     let apiChecks=0,dataReads=0,dispatches=0,badRequest=false;
     const original='https://remotive.com/remote-jobs?location=India&lang=en&skills=sql';
-    const extra=original.replace('sql','python'), edited=original.replace('sql','azure');
+    const extra=INDUSTRY_LINK, edited=original.replace('sql','azure');
     let urls=[original],writes=0,rev=1,jobPolls=0;
     let scraping={enabled:true,interval_minutes:180,eligibility_minutes:30,maximum_automatic_per_day:4};
     let indexRequests=0,unchangedDownloads=0;
@@ -171,6 +171,7 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('urlPanel').open && get('urlPanel').matches(':modal'),'browser URL modal');
         check(get('urlList').querySelector('a').textContent===original,'read main URLs');checkLinks();
         const submit=value=>{get('urlInput').value=value;get('saveUrl').click()};
+        submit(extra+'&unknown=bad');check(!writes && !get('saveUrl').disabled,'reject unsupported filter');
         submit(original);check(!writes && get('urlStatus').textContent.includes('already'),'duplicate URL blocked');
         submit(extra);await waitFor(()=>!get('saveUrl').disabled);
         check(urls.length===2 && urls[1]===extra,'add URL');
@@ -377,6 +378,7 @@ with tempfile.TemporaryDirectory() as temp:
       }
     }catch(error){await native('/failed',{method:'POST',body:String(error)});}
     """
+    test=test.replace("INDUSTRY_LINK",json.dumps(Path("tests/fixtures/industry-url.txt").read_text().strip()))
     (root/"check.js").write_text(test.replace("./app.js","./"+bundle.name).replace("EXPECTED_WIDTH",os.getenv("BROWSER_WIDTH","1280")))
     (root/"index.html").write_text(html.replace("</body>",'<script type="module" src="./check.js"></script></body>'))
     if "BROWSER_WIDTH" in os.environ:
