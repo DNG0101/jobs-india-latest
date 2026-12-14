@@ -76,7 +76,7 @@ def search_body(value):
         try:
             entry = search_entry(url)
         except ValueError:
-            raise ExtractionError.issue(f"source.search_url[{i}] requires a valid Remotive search with location, lang and supported filters") from None
+            raise ExtractionError.issue(f"source.search_url[{i}] requires a valid Remotive search with location and supported filters") from None
         requests.setdefault(json.dumps(entry),entry)
     return dict(requests=list(requests.values()),paywallProfile="custom")
 
@@ -86,8 +86,8 @@ def search_entry(url):
             or re.search(r"[\s#\\]|%(?![0-9a-fA-F]{2})",url)):
         raise ExtractionError("Invalid search URL")
     query=parse_qs(urlsplit(url).query,keep_blank_values=True,errors="strict",strict_parsing=True)
-    if query.keys()-SEARCH_FILTERS or not {"location","lang"}<=query.keys():
-        raise ExtractionError("Missing location or lang, or unsupported search filters")
+    if query.keys()-SEARCH_FILTERS or "location" not in query:
+        raise ExtractionError("Missing location or unsupported search filters")
     for values in query.values():
         if len(values)!=1 or not values[0].strip() or any(ord(c)<32 for c in values[0]):
             raise ExtractionError("Repeated or empty search parameter")

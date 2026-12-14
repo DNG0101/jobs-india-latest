@@ -100,3 +100,24 @@ class SearchEdit(unittest.TestCase):
         reordered=base+"?"+"&".join(reversed(query.split("&")))
         expected=json.loads(Path("tests/fixtures/industry-request.json").read_text())
         self.assertEqual(search_body([reordered,base+"?"+query]),expected)
+
+    def test_cybersecurity_without_language_matches_browser_payload(self):
+        from src.remotive import search_body
+        url="https://remotive.com/remote-jobs?location=India&experience=entry-level%2Cintern&industry=Cybersecurity"
+        self.cfg=self.edit("add",1,url)
+        expected={"requests":[{"indexName":"remotive_unlimited","params":{
+            "facetFilters":[["seniority:entry-level","seniority:intern"],["location_filters:India"],["industry:Cybersecurity"]],
+            "hitsPerPage":35,"page":0,"query":"","tagFilters":"","skillsOperator":"or","locationMode":"open"}}],
+            "paywallProfile":"custom"}
+        self.assertEqual(search_body(url),expected)
+        combined=search_body(self.cfg["source"]["search_url"])["requests"]
+        self.assertEqual(combined,search_body(self.a)["requests"]+expected["requests"])
+        self.assertEqual(len(search_body([url,url+"&lang=en"])["requests"]),2)
+
+    def test_optional_language_still_validates_provided_parameters(self):
+        base="https://remotive.com/remote-jobs?"
+        for query in ("industry=Cybersecurity","location=India&lang=","location=India&lang=en&lang=fr"):
+            with self.subTest(query=query),self.assertRaises(ValueError):
+                self.edit("add",1,base+query)
+        with self.assertRaises(ValueError):
+            self.edit("add",1,"https://remotive.com/remote/jobs/software-development/software-engineer-1-6855025")

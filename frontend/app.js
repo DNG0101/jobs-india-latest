@@ -238,7 +238,7 @@ function setupSearchEditor(dayAt){
       if(!value.startsWith('https://remotive.com/remote-jobs?') || /[\s#\\]|%(?![\da-f]{2})/i.test(value))return false;
       const url=new URL(value),q=url.searchParams;
       decodeURIComponent(url.search);
-      if(!q.has('location') || !q.has('lang') || url.search.slice(1).split('&').some(v=>!v))return false;
+      if(!q.has('location') || url.search.slice(1).split('&').some(v=>!v))return false;
       const lists=['skills','experience','employment-type','industry'];
       for(const [key,raw] of q){
         if(q.getAll(key).length!==1 || !raw.trim() || /[\u0000-\u001f]/.test(raw))return false;
@@ -368,7 +368,7 @@ function setupSearchEditor(dayAt){
     const expected=current.urls.slice();
     if(operation==='delete')expected.splice(index,1);
     else{
-      if(!inspect(url)){status.textContent='Use a Remotive search with location and lang. Optional filters include skills, skillsOperator, experience, employment-type and industry. Use each parameter once.';return;}
+      if(!inspect(url)){status.textContent='Use a Remotive /remote-jobs search with location. Optional filters include lang, skills, skillsOperator, experience, employment-type and industry. Use each parameter once.';return;}
       if(expected.includes(url)){status.textContent='This URL is already in the list.';return;}
       expected[index]=url;
     }

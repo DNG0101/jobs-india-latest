@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory() as temp:
     const account='test-owner-credential';
     let apiChecks=0,dataReads=0,dispatches=0,badRequest=false;
     const original='https://remotive.com/remote-jobs?location=India&lang=en&skills=sql';
-    const extra=INDUSTRY_LINK, edited=original.replace('sql','azure');
+    const extra='https://remotive.com/remote-jobs?location=India&experience=entry-level%2Cintern&industry=Cybersecurity', edited=INDUSTRY_LINK;
     let urls=[original],writes=0,rev=1,jobPolls=0;
     let scraping={enabled:true,interval_minutes:180,eligibility_minutes:30,maximum_automatic_per_day:4};
     let indexRequests=0,unchangedDownloads=0;
@@ -197,6 +197,9 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('urlPanel').open && get('urlPanel').matches(':modal'),'browser URL modal');
         check(get('urlList').querySelector('a').textContent===original,'read main URLs');checkLinks();
         const submit=value=>{get('urlInput').value=value;get('saveUrl').click()};
+        submit(extra+'&lang=');check(!writes && !get('saveUrl').disabled,'reject explicit blank language');
+        submit('https://remotive.com/remote/jobs/software-development/software-engineer-1-6855025');
+        check(!writes && !get('saveUrl').disabled,'reject individual job page');
         submit(extra+'&unknown=bad');check(!writes && !get('saveUrl').disabled,'reject unsupported filter');
         submit(original);check(!writes && get('urlStatus').textContent.includes('already'),'duplicate URL blocked');
         submit(extra);await waitFor(()=>!get('saveUrl').disabled);
