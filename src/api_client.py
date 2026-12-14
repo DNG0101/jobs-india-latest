@@ -21,14 +21,24 @@ class SingleRequest(HTTPRedirectHandler):
         return None
 
 
+# Last Unix second that can be rendered in IST (9999-12-31 23:59:59).
+MAX_IST_TIMESTAMP = 253402280999
+
+
 def retry_at(header, now):
-    if not header:
+    if not isinstance(header,str) or not header:
         return 0
     value=header.strip()
     try:
         if value.isascii() and value.isdigit():
-            return now+int(value)
-        return max(0, int(parsedate_to_datetime(value).timestamp()))
+            # Unsupported deltas must not poison the durable scheduler clock.
+            digits=value.lstrip("0") or "0"
+            if len(digits)>12:
+                return 0
+            deadline=now+int(digits)
+            return deadline if deadline<=MAX_IST_TIMESTAMP else 0
+        deadline=int(parsedate_to_datetime(value).timestamp())
+        return deadline if 0<=deadline<=MAX_IST_TIMESTAMP else 0
     except (ValueError, TypeError, OverflowError, OSError):
         return 0
 
@@ -104,7 +114,11 @@ def fetch_configured(source, limits, decode):
             length=res.headers.get("Content-Length")
             if length is not None and (not length.isascii() or not length.isdigit()):
                 raise SourceResponseError.issue("Content-Length must be a nonnegative decimal integer")
-            if length and int(length)>limit:
+            if length is not None:
+                if len(res.headers.get_all("Content-Length"))!=1 or res.headers.get("Transfer-Encoding") is not None:
+                    raise SourceResponseError.issue("Ambiguous response length")
+                length=length.lstrip("0") or "0"
+            if length and (len(length)>len(str(limit)) or int(length)>limit):
                 raise ResponseSizeLimitError.issue("Declared Content-Length exceeds the configured byte limit")
             encoding=res.headers.get("Content-Encoding","identity").lower()
             if res.status not in (200,201):
@@ -124,7 +138,7 @@ def fetch_configured(source, limits, decode):
                 if encoding=="identity" and size>decoded_limit:
                     raise ResponseSizeLimitError()
                 spool.write(block)
-            if res.headers.get("Content-Length") and int(res.headers["Content-Length"])!=size:
+            if length is not None and int(length)!=size:
                 raise SourceResponseError("Incomplete response")
             emit(response_bytes=size,download=time.monotonic()-started)
             spool.seek(0)
@@ -152,16 +166,17 @@ def fetch_configured(source, limits, decode):
     except (HTTPError, URLError, TimeoutError, ConnectionError) as exc:
         error=classify(exc, SourceResponseError)
         if isinstance(exc,HTTPError):
-            emit(http=exc.code,download=time.monotonic()-started)
-            if exc.code==304 and "If-None-Match" in headers:
-                emit(response_bytes=0,total=0,valid=0,invalid=0)
+            try:
+                emit(http=exc.code,download=time.monotonic()-started)
+                if exc.code==304 and conditional is not None and "If-None-Match" in headers:
+                    emit(response_bytes=0,total=0,valid=0,invalid=0)
+                    conditional["received"]=headers["If-None-Match"]
+                    return 0
+                error.retry_at=retry_at((exc.headers or {}).get("Retry-After"),int(time.time()))
+            finally:
                 exc.close()
-                conditional["received"]=headers["If-None-Match"]
-                return 0
-            error.retry_at=retry_at(exc.headers.get("Retry-After"),int(time.time()))
-            exc.close()
         raise error from None
-    except (gzip.BadGzipFile, zlib.error, EOFError, http.client.IncompleteRead):
+    except (gzip.BadGzipFile, zlib.error, EOFError, http.client.HTTPException):
         raise SourceResponseError.issue("Incomplete or malformed source body") from None
     finally:
         signal.setitimer(signal.ITIMER_REAL,0)

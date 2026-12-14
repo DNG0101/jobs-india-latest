@@ -30,6 +30,8 @@ def outcomes(env,metrics,progress,state):
         scrape="PARTIAL_SUCCESS"
     elif progress.get("invalid") or progress.get("conflicts") or metrics.get("invalid"):
         scrape="PARTIAL_SUCCESS" if progress.get("processed") else "FAILED"
+    elif metrics.get("metrics_incomplete") and env.get("FETCH")=="true":
+        scrape="PARTIAL_SUCCESS" if progress.get("processed") else "UNKNOWN"
     elif metrics.get("requests"):
         scrape="SUCCESS" if process=="0" else "FAILED"
     elif env.get("FETCH")=="true" or env.get("PLAN")=="failure":
@@ -84,7 +86,7 @@ def report():
         "Execution status":overall,"Scraping status":scrape,"Publication status":pub,
         "Preflight and reservation":env.get("PLAN"),"Postflight":env.get("POST"),
         "Scraping enabled":metrics.get("enabled"),"Scraping due":metrics.get("due"),
-        "Source API requests":metrics.get("requests",0),"HTTP response status":metrics.get("http"),
+        "Source API requests":metrics.get("requests",None if metrics.get("metrics_incomplete") else 0),"HTTP response status":metrics.get("http"),
         "Response size (wire bytes)":metrics.get("response_bytes"),"Total source records":metrics.get("total"),
         "Valid extracted records":valid,"Invalid records":progress.get("invalid",metrics.get("invalid",default)),
         "Duplicate records (including updates)":progress.get("duplicates",0)+progress.get("updated",0) if progress else default,
@@ -113,7 +115,9 @@ def report():
         if isinstance(value,float):
             value=round(value,6)
         lines.append(f"| {name} | {value if value is not None else '—'} |")
-    if "search_groups" in metrics:
+    if metrics.get("metrics_incomplete"):
+        lines.extend(["","**Warning** Some execution measurements are unavailable."])
+    if "search_groups" in metrics and "search_expected" in metrics:
         groups=metrics["search_groups"]
         expected=metrics["search_expected"]
         lines.extend(["","### Search results before deduplication",

@@ -67,6 +67,20 @@ with tempfile.TemporaryDirectory() as temp:
     src["live"]["records"][1]["fixed_discovery"]=True
     publish(Path("frontend"),destination=root/"fixed",source=src,now=publication_time+172800,
             config=cfg,runtime={"consecutive_failures":0})
+    # A correctly hashed but unusable empty snapshot must not replace the working dashboard.
+    from hashlib import sha256
+    broken=root/"broken"/"data"
+    broken.mkdir(parents=True)
+    index=dict(schema_version=1,snapshot="a"*64,counts={},dates=[],hashes={})
+    for name in ("public_config","status"):
+        part=json.loads((root/"data"/(name+".json")).read_text())
+        part["snapshot"]=index["snapshot"]
+        if name=="public_config":
+            del part["display"]
+        payload=json.dumps(part).encode()
+        (broken/(name+".json")).write_bytes(payload)
+        index["hashes"][name]=sha256(payload).hexdigest()
+    (broken/"dates.json").write_text(json.dumps(index))
     bundle, = root.glob("app.*.js")
     html=(root/"index.html").read_text().replace(f'<script type="module" src="./{bundle.name}"></script>', '')
     test="""
@@ -139,6 +153,7 @@ with tempfile.TemporaryDirectory() as temp:
         }
       }
       if(typeof url==='string' && url.startsWith('./data/') && stage!=='old'){
+        if(stage==='broken')return native('./broken/'+url.slice(2),args);
         if(stage==='fixed')return native('./fixed/'+url.slice(2),args);
         if(stage==='mixed' && url.includes('2026-12-03.json'))return native(url,args);
         return native('./next/'+url.slice(2),args);
@@ -368,6 +383,10 @@ with tempfile.TemporaryDirectory() as temp:
         document.dispatchEvent(new Event('visibilitychange'));await pause(1400);
         check(!get('alert').hidden,'offline stale snapshot retained');
         get('days').lastChild.click();
+        counts({'2026-12-05':0,'2026-12-03':2},2,'3–500');
+        stage='broken';now+=6500;
+        document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
+        check(!get('alert').hidden,'invalid metadata reported');
         counts({'2026-12-05':0,'2026-12-03':2},2,'3–500');
         stage='fixed';now+=6500;
         document.dispatchEvent(new Event('visibilitychange'));await pause(1600);

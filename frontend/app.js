@@ -430,7 +430,7 @@ async function read(name, query='', signal) {
   if(!response.ok) throw Error('Unavailable '+name);
   return response.arrayBuffer();
 }
-const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
+const decode = bytes => JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
 const encoder=new TextEncoder();
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
   b=>b.toString(16).padStart(2,'0')).join('');
@@ -493,6 +493,18 @@ async function loadSnapshot(signal) {
     return data;
   }
   const [cfg,status,...pages]=await Promise.all(['public_config','status',...index.dates].map(part));
+  // Verify the metadata before replacing the last working model, even with no pages.
+  if(!['live','saved'].includes(cfg.default_dataset) ||
+     !['live','saved'].every(k=>{
+       const meta=cfg.datasets?.[k];
+       return typeof meta?.name==='string' && Array.isArray(meta.columns) && meta.columns.length &&
+         meta.columns.every(c=>typeof c==='string' && c.trim()) && new Set(meta.columns).size===meta.columns.length;
+     }) || !['name','record_name','record_name_plural'].every(k=>typeof cfg.application?.[k]==='string' && cfg.application[k].trim()) ||
+     !['ascending','descending'].includes(cfg.pagination?.date_order) || typeof cfg.copy?.enabled!=='boolean' ||
+     ![cfg.display?.auto_refresh_seconds,cfg.display?.expiry_check_seconds].every(v=>Number.isSafeInteger(v)&&v>0) ||
+     status.publication!=='published' || typeof status.partial!=='boolean' ||
+     !index.counts || Object.keys(index.counts).length!==index.dates.length)
+    throw Error('Invalid dashboard metadata');
   const records=new Map();
   pages.forEach((page,i)=>{
     if(page.date!==index.dates[i] || !Array.isArray(page.records))throw Error('Invalid date partition');
@@ -554,7 +566,7 @@ async function refresh(){
   } catch{ if(!loadError)console.warn('PUBLISH_INVALID: verified dashboard refresh failed; retrying.');loadError='PUBLISH_INVALID'; }
   finally {
     clearTimeout(timeout);controller.abort();busy=false;
-    refreshAt=Date.now()+(loadError?5:model.cfg.display.auto_refresh_seconds)*1000;
+    refreshAt=Date.now()+(loadError || !model?5:model.cfg.display.auto_refresh_seconds)*1000;
     render();notice();
   }
 }
