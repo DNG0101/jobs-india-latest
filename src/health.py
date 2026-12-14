@@ -51,7 +51,7 @@ def check(post):
         # checkpoint --restore has already verified all three blobs and the ledger.
         ledger=Ledger()
         with closing(ledger.sql):
-            ledger.expire(int(time.time()))
+            ledger.maintain(int(time.time()),cfg)
             ledger.save()
         write_json(scheduler.PATH,state)
         print("Preflight passed. State revision, registry, counters and runner reserves verified.")

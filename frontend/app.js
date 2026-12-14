@@ -287,6 +287,7 @@ function setupSearchEditor(dayAt){
       el('interval').value=s.interval_minutes/60;
       el('cadence').value=s.eligibility_minutes??30;
       el('daily').value=s.maximum_automatic_per_day??4;
+      el('lastJobDays').value=s.last_job_days??'';
       discovery.checked=!!s.discovered_from;
       start.value=s.discovered_from??'';
       syncDiscovery();
@@ -299,6 +300,7 @@ function setupSearchEditor(dayAt){
     if(saving || !credential || !schedule.reportValidity())return;
     const changes={enabled:el('automatic').value==='true',interval_minutes:el('interval').valueAsNumber*60,
       eligibility_minutes:el('cadence').valueAsNumber,maximum_automatic_per_day:el('daily').valueAsNumber,
+      last_job_days:el('lastJobDays').value===''?null:el('lastJobDays').valueAsNumber,
       discovered_from:discovery.checked?start.value:null};
     const matches=data=>Object.entries(changes).every(([key,value])=>(data.scraping[key]??null)===value);
     saving=true;
@@ -459,7 +461,7 @@ async function decodePart(bytes,signal){
 async function loadSnapshot(signal) {
   const index=decode(await read('dates','?t='+Date.now(),signal));
   if(index.schema_version!==1 || !/^[a-f0-9]{64}$/.test(index.snapshot) || !Array.isArray(index.dates) ||
-     index.dates.length>3 || index.dates.some(d=>typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)) ||
+     index.dates.length>30 || index.dates.some(d=>typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)) ||
      new Set(index.dates).size!==index.dates.length) throw Error('Invalid index');
   if(model?.version===index.snapshot) return model;
   // Cache only the last verified generation. Reuse a partition only when
@@ -492,7 +494,13 @@ async function loadSnapshot(signal) {
     }
     return data;
   }
-  const [cfg,status,...pages]=await Promise.all(['public_config','status',...index.dates].map(part));
+  const [cfg,status]=await Promise.all(['public_config','status'].map(part));
+  const days=cfg.last_job_days??null;
+  if((days!==null && (!Number.isInteger(days)||days<1||days>30)) || index.dates.length>(days??3))
+    throw Error('Invalid retention window');
+  const pages=[];
+  for(let i=0;i<index.dates.length;i+=4)
+    pages.push(...await Promise.all(index.dates.slice(i,i+4).map(part)));
   // Verify the metadata before replacing the last working model, even with no pages.
   if(!['live','saved'].includes(cfg.default_dataset) ||
      !['live','saved'].every(k=>{
@@ -520,7 +528,7 @@ async function loadSnapshot(signal) {
       const first=Date.parse(row.first_scraped_at);
       if(row.date!==page.date || !Object.hasOwn(cfg.datasets,row.dataset) ||
          !Number.isFinite(first) || dayAt(first)!==page.date ||
-         row.deadline-first!==48*3600000 ||
+         row.deadline!==(days===null ? first+48*3600000 : Date.parse(page.date+'T00:00:00+05:30')+days*86400000) ||
          !Number.isSafeInteger(row.serial_number) || row.serial_number<1 || key<=lastSerial ||
          !row.fields || typeof row.fields!=='object' || Array.isArray(row.fields))
         throw Error('Invalid public record');
@@ -572,6 +580,7 @@ async function refresh(){
 }
 function eligible(r,now){
   if(r.deadline<=now || r.date>today)return false;
+  if(model.cfg.last_job_days!=null)return true;
   if(r.dataset!=='saved' && !model.cfg.live_discovery_filter)return true;
   const age=dayNumber(today)-dayNumber(String(r.fields.discovered_on||'').slice(0,10));
   return age>=0 && ((r.dataset==='live' && r.fixed_discovery===true) || age<model.cfg.discovery_days);
@@ -822,7 +831,7 @@ function render(reset=false){
     if(active.length)byDay.set(d,active);
   }
   clearTimeout(expiryTimer);
-  if(Number.isFinite(nextExpiry))expiryTimer=setTimeout(tick,Math.max(1,nextExpiry-Date.now()));
+  if(Number.isFinite(nextExpiry))expiryTimer=setTimeout(tick,Math.min(2147483647,Math.max(1,nextExpiry-Date.now())));
   if(!byDay.has(day)){day=today;reset=true;el('dateTitle').textContent=fullFmt.format(now);el('today').hidden=false;}
   const days=[...byDay.keys()].sort();
   if(cfg.pagination.date_order==='descending')days.reverse();

@@ -67,6 +67,14 @@ with tempfile.TemporaryDirectory() as temp:
     src["live"]["records"][1]["fixed_discovery"]=True
     publish(Path("frontend"),destination=root/"fixed",source=src,now=publication_time+172800,
             config=cfg,runtime={"consecutive_failures":0})
+    from src.retention import expiry
+    cfg["scraping"]["last_job_days"]=4
+    src["live"]["records"]=[row("2026-12-0"+str(n),"00:00:00",1,"Calendar "+str(n),"https://example.org/"+str(n)) for n in range(2,6)]
+    for record in src["live"]["records"]:
+        record["expires_at"]=expiry(record["first_scraped_at"],4)
+        record["fields"]["discovered_on"]="2026-11-30 00:00:00"
+    publish(Path("frontend"),destination=root/"calendar",source=src,now=publication_time+172800,
+            config=cfg,runtime={"consecutive_failures":0})
     # A correctly hashed but unusable empty snapshot must not replace the working dashboard.
     from hashlib import sha256
     broken=root/"broken"/"data"
@@ -154,6 +162,7 @@ with tempfile.TemporaryDirectory() as temp:
       }
       if(typeof url==='string' && url.startsWith('./data/') && stage!=='old'){
         if(stage==='broken')return native('./broken/'+url.slice(2),args);
+        if(stage==='calendar')return native('./calendar/'+url.slice(2),args);
         if(stage==='fixed')return native('./fixed/'+url.slice(2),args);
         if(stage==='mixed' && url.includes('2026-12-03.json'))return native(url,args);
         return native('./next/'+url.slice(2),args);
@@ -215,18 +224,28 @@ with tempfile.TemporaryDirectory() as temp:
         picker.value='2026-11-30';
         check(picker.checkValidity(),'valid start date');
         fits('settings');
+        const keep=get('lastJobDays');
+        check(keep.value==='' && keep.checkValidity(),'rolling default');
+        for(const value of ['0','-1','1.5','31']){
+          keep.value=value;check(!keep.checkValidity(),'calendar range '+value);
+        }
+        keep.value='2';
         check(get('interval').value==='3' && get('daily').value==='4','load schedule');
         get('interval').value='6';get('daily').value='3';get('cadence').value='60';get('automatic').value='false';
         get('saveSchedule').click();await waitFor(()=>!get('saveSchedule').disabled);
         check(scraping.interval_minutes===360 && scraping.maximum_automatic_per_day===3 && !scraping.enabled &&
           scraping.eligibility_minutes===60 && get('settingsStatus').textContent.includes('Saved'),'settings commit confirmed');
+        check(scraping.last_job_days===2,'calendar window saved');
         check(scraping.discovered_from==='2026-11-30','start date saved');
         get('closeSettings').click();
         get('openSettings').click();await waitFor(()=>!get('scheduleForm').hidden);
+        check(keep.value==='2','calendar window restored');
+        keep.value='';
         check(get('discoverTime').checked && picker.value==='2026-11-30','saved date restored');
         get('discoverTime').click();
         check(picker.disabled && get('discoveryDate').hidden,'date disabled');
         get('saveSchedule').click();await waitFor(()=>!get('saveSchedule').disabled);
+        check(scraping.last_job_days===null,'rolling mode restored');
         check(scraping.discovered_from===null && picker.disabled,'saved off');
         get('closeSettings').click();
         get('scrape').click();get('scrape').click();await pause(60);
@@ -393,6 +412,15 @@ with tempfile.TemporaryDirectory() as temp:
         document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
         counts({'2026-12-05':1},1,'2–2');
         check(get('rows').textContent.includes('Older 2') && !get('copy').disabled,'fixed date overrides rolling age only for new matches');
+        stage='calendar';now+=6500;
+        document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
+        counts({'2026-12-05':1,'2026-12-04':1,'2026-12-03':1,'2026-12-02':1},1,'1–1');
+        get('days').lastChild.click();
+        check(get('rows').textContent.includes('Calendar 2'),'older scrape date available');
+        stage='offline';now=Date.parse('2026-12-06T00:00:00+05:30');
+        document.dispatchEvent(new Event('visibilitychange'));await pause(1400);
+        counts({'2026-12-06':0,'2026-12-05':1,'2026-12-04':1,'2026-12-03':1},0,'—');
+        check(get('copy').disabled,'expired calendar records excluded offline');
         await native('/passed',{method:'POST'});
       }
       }

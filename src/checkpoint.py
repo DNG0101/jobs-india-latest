@@ -69,11 +69,13 @@ def verify(db):
             return f"(typeof({col})!='blob' OR length({col})!=32)"
         return f"(typeof({col})!='text' OR length({col})!=64 OR {col} GLOB '*[^0-9a-f]*')"
 
+    from .retention import stored_days, deadline_sql
+    deadline=deadline_sql(stored_days(db))
     checks = [
         ("invalid active dataset or fields", "SELECT 1 FROM active WHERE dataset NOT IN ('saved','live') OR CASE WHEN json_valid(fields) THEN json_type(fields)!='object' ELSE 1 END"),
         ("invalid active time or serial", "SELECT 1 FROM active WHERE first_scraped_at<0 OR serial_number<1 OR date IS NULL OR date(first_scraped_at,'unixepoch','+330 minutes') IS NULL"),
         ("active serial exceeds daily counter", "SELECT 1 FROM active a LEFT JOIN counters c ON c.date=a.date WHERE c.last IS NULL OR a.serial_number>c.last OR typeof(a.serial_number)!='integer'"),
-        ("invalid active expiry or IST date", "SELECT 1 FROM active WHERE expires_at-first_scraped_at!=172800 OR date IS NOT date(first_scraped_at,'unixepoch','+330 minutes') OR typeof(first_scraped_at)!='integer' OR typeof(expires_at)!='integer'"),
+        ("invalid active expiry or IST date", f"SELECT 1 FROM active WHERE expires_at!={deadline} OR date IS NOT date(first_scraped_at,'unixepoch','+330 minutes') OR typeof(first_scraped_at)!='integer' OR typeof(expires_at)!='integer'"),
         ("invalid daily counter", "SELECT 1 FROM counters WHERE typeof(last)!='integer' OR last<1 OR date IS NOT date(date,'+0 days')"),
         ("duplicate daily serial", "SELECT 1 FROM active GROUP BY date,serial_number HAVING count(*)>1 AND (count(DISTINCT dataset)!=count(*) OR min(legacy_slot=dataset)=0)"),
         ("invalid identity alias", "SELECT 1 FROM aliases WHERE kind NOT IN ('url','fp','legacy','listing') OR "+invalid("hash")),

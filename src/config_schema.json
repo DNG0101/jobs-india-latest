@@ -22,6 +22,7 @@
     },
     "eligibility_minutes": {"type": "positive"},
     "maximum_automatic_per_day": {"type": "positive"},
+    "last_job_days": {"type": "calendar_days"},
     "discovered_from": {"type": "placeholder"},
     "interval_minutes": {
       "type": "positive"

@@ -25,9 +25,11 @@
 <label>Scraping interval (hours)<input id="interval" required type="number" step="0.5" min="0.5"></label>
 <label>Check eligibility every (minutes)<input id="cadence" required type="number" min="30" max="1440" step="30"></label>
 <label>Maximum attempts per rolling 24 hours<input id="daily" required type="number" min="1" max="48" step="1"></label>
+<label>Last no. of days jobs<input id="lastJobDays" type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="Blank = rolling 48 hours" aria-describedby="daysHint"></label>
+<p id="daysHint">Keep 1–30 scrape dates in IST. Enter 2 for today and yesterday. Shortening the window removes older jobs on the next run. Increasing it cannot restore deleted jobs.</p>
 <label class="discoverySwitch"><span>Discover time scrap</span><input type="checkbox" role="switch" id="discoverTime" aria-controls="discoveryDate"></label>
 <label id="discoveryDate" hidden>Discovered from (IST, inclusive)<input id="discoveredFrom" type="date" min="0001-01-01" disabled aria-describedby="discoveryHint"></label>
-<p id="discoveryHint">Off uses the usual discovery window. On includes new jobs discovered from the selected date through today. Changes apply to upcoming scrapes only.</p>
+<p id="discoveryHint">Off uses the usual discovery window unless you set scrape days above. On includes new jobs discovered from the selected date through today. Changes apply to upcoming scrapes only.</p>
 <p>GitHub checks in 30-minute steps. Manual scrapes count toward the automatic limit. Keep 4 unless the source permits more. Disabling scraping also pauses manual requests.</p>
 <button id="saveSchedule" type="submit">Save settings</button>
 </form>

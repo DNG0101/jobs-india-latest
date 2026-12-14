@@ -10,6 +10,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from .identity import evidence, listing_key
 from .state import STATE, TTL, write_json
+from .retention import expiry, stored_days, deadline_sql
 
 DB=Path("data/ledger.sqlite3")
 IST=ZoneInfo("Asia/Kolkata")
@@ -117,6 +118,7 @@ class Ledger:
                 self.upgrade_visibility()
             if version<3:
                 compact_registry(self.sql)
+            self.calendar_days=stored_days(self.sql)
             if self.sql.execute("PRAGMA quick_check").fetchone()!=("ok",):
                 raise StateCorruptionError("Invalid SQLite checkpoint")
         except BaseException:
@@ -310,9 +312,10 @@ class Ledger:
             serial,=self.sql.execute("INSERT INTO counters VALUES (?,1) ON CONFLICT(date) DO UPDATE SET last=last+1 RETURNING last",(day,)).fetchone()
             self.sql.execute("INSERT INTO serial_guard VALUES (?,?) ON CONFLICT(date) DO UPDATE SET last=excluded.last",
                              (day,serial))
-            if now<first+TTL:
+            deadline=expiry(first,self.calendar_days)
+            if now<deadline:
                 self.sql.execute("INSERT INTO active(uid,dataset,first_scraped_at,expires_at,date,serial_number,fields) VALUES(?,?,?,?,?,?,?)",
-                                 (uid,name,first,first+TTL,day,serial,payload))
+                                 (uid,name,first,deadline,day,serial,payload))
         else:
             # A hidden row may switch between an imported and live feed. Never
             # transfer an active row or expose another dataset's field mapping.
@@ -332,6 +335,24 @@ class Ledger:
         if new:
             return "accepted"
         return "updated" if update and changed.rowcount else "duplicates"
+
+    def maintain(self,now,cfg):
+        """Never revive expired rows when a longer window is selected."""
+        days=cfg["scraping"].get("last_job_days")
+        self.expire(now)
+        if days==self.calendar_days:
+            return
+        formula=deadline_sql(days)
+        # The initial DELETE starts the transaction. Policy and deadlines commit together.
+        if days is None:
+            self.sql.execute("DROP TABLE calendar_retention")
+        else:
+            self.sql.execute("CREATE TABLE IF NOT EXISTS calendar_retention(days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 30))")
+            self.sql.execute("DELETE FROM calendar_retention")
+            self.sql.execute("INSERT INTO calendar_retention VALUES(?)",(days,))
+        self.sql.execute("UPDATE active SET expires_at="+formula)
+        self.calendar_days=days
+        self.expire(now)
 
     def expire(self,now):
         start=time.perf_counter()

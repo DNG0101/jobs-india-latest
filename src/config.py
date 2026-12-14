@@ -31,7 +31,8 @@ def validate(c):
             return
         if isinstance(rule.get("type"), str):
             kind = rule["type"]
-            valid = {"positive": type(value) is int and value > 0, "string": isinstance(value,str),
+            valid = {"calendar_days": value is None or (type(value) is int and 1<=value<=30),
+                     "positive": type(value) is int and value > 0, "string": isinstance(value,str),
                      "placeholder": value is None or isinstance(value,str),
                      "bool": type(value) is bool, "body": value is None or isinstance(value,(dict,list)),
                      "searches": isinstance(value,str) or (isinstance(value,list) and bool(value)
@@ -64,6 +65,7 @@ def validate(c):
         c["scraping"].setdefault("eligibility_minutes",30)
         c["scraping"].setdefault("maximum_automatic_per_day",4)
         c["scraping"].setdefault("discovered_from",None)
+        c["scraping"].setdefault("last_job_days",None)
     check(c,schema,"config")
     schedule=c["scraping"]
     start=schedule["discovered_from"]

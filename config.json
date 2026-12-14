@@ -12,6 +12,7 @@
     "eligibility_minutes": 30,
     "maximum_automatic_per_day": 4,
     "discovered_from": null,
+    "last_job_days": null,
     "run_on_initial_setup": true,
     "maximum_source_requests_per_run": 1
   },

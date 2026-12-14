@@ -18,9 +18,10 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | Setting | Supplied value | Rule | Meaning |
 | --- | --- | --- | --- |
 | `enabled` | `true` | Editable | Permit eligible source requests. Pausing keeps cleanup and recovery active. |
-| `interval_minutes` | `180` | Editable | Minutes between attempts. Positive multiple of 30. Provider limits take precedence. |
+| `interval_minutes` | `360` | Editable | Minutes between attempts. Positive multiple of 30. Provider limits take precedence. |
 | `eligibility_minutes` | `30` | Editable | Evaluate automatic collection every 30–1440 minutes in 30-minute steps. Maintenance still runs each heartbeat. |
-| `discovered_from` | `null` | Editable | Discover time scrap. Off uses the rolling window. Set YYYY-MM-DD through today (IST) for direct jobs. Future runs accept discoveries from that date inclusive through today before assigning serials. These new records keep their 48-hour lifetime even if you change the setting. |
+| `last_job_days` | `null` | Editable | **Last no. of days jobs** accepts 1–30 whole calendar days by first scrape date in IST. Today counts as day 1. This overrides the rolling lifetime and the display filter on discovery age. Clear the field to restore both defaults. The next maintenance run recalculates expiry for active rows only, leaving serials and first-scraped times unchanged. Shortening can delete rows. Increasing cannot recover deleted rows or fetch historical pages. |
+| `discovered_from` | `null` | Editable | Discover time scrap. Off uses the rolling window. Set YYYY-MM-DD through today (IST) for direct jobs. Future runs accept discoveries from that date inclusive through today before assigning serials. This source filter remains independent of the number of scrape days kept. |
 | `maximum_automatic_per_day` | `4` | Editable | Rolling 24-hour attempt budget. 1–48 for direct search, 1–4 for the public feed. Manual requests count towards future automatic attempts. |
 | `run_on_initial_setup` | `true` | Editable | Make the first enabled heartbeat eligible immediately. False waits one interval. |
 | `maximum_source_requests_per_run` | `1` | Fixed | Upper bound on source calls per eligible execution. |
@@ -75,7 +76,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | Setting | Supplied value | Rule | Meaning |
 | --- | --- | --- | --- |
 | `enabled` | `true` | Fixed | Apply backend and browser expiry. |
-| `hours` | `48` | Fixed | Lifetime in hours from first successful acceptance. |
+| `hours` | `48` | Fixed | Default lifetime from first acceptance when last_job_days is blank. |
 | `type` | `"individual_rolling"` | Fixed | Expire each record independently. |
 | `based_on` | `"first_scraped_at"` | Fixed | Timestamp used to calculate expiry. |
 | `delete_expired_records` | `true` | Fixed | Remove expired entries from active storage. |

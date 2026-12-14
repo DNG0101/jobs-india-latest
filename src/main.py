@@ -36,7 +36,7 @@ def process(ledger,live,check_saved):
     started=time.monotonic()
     c=load_config()
     now=int(time.time())
-    ledger.expire(now)
+    ledger.maintain(now,c)
     s=scheduler.load()
     if live and (not c["scraping"]["enabled"] or not s["outstanding_request"] or
                  s["last_run"] != os.getenv("GITHUB_RUN_ID")):

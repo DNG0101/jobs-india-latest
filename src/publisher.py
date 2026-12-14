@@ -15,7 +15,7 @@ from .ledger import IST, Ledger, public_counts
 from .identity import listing_key
 from .main import SAVED_FIELDS
 from .scheduler import load as scheduler_state
-from .state import TTL
+from .retention import expiry
 from .validation import CREDENTIAL, PRIVATE_KEY
 
 ASSETS = ("index.html", "app.js", "parse.js", "style.css", "favicon.svg", "404.html", "site/index.html")
@@ -56,6 +56,9 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
     opt=cfg["optimization"]
     public["virtualize_after"]=opt["frontend_virtualization_threshold"] if opt["frontend_virtualization"] else None
     public.update(default_dataset=source["default_dataset"],datasets={},discovery_days=cfg["extraction"]["discovered_on"])
+    days=cfg["scraping"].get("last_job_days")
+    if days is not None:
+        public["last_job_days"]=days
     public["live_discovery_filter"]=cfg["source"]["adapter"]=="direct_jobs"
     public["public_feed"]=cfg["source"]["adapter"]=="remotive"
     from .remotive import SEARCH_API, SEARCH_FILTERS, search_urls
@@ -104,7 +107,7 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
             records=sorted(records,key=lambda r:(r["date"],r["serial_number"]))
         for row in records:
             day,serial,first,end=(row[k] for k in ("date","serial_number","first_scraped_at","expires_at"))
-            if type(first) is not int or type(end) is not int or end-first!=TTL or datetime.fromtimestamp(first,IST).date().isoformat()!=day:
+            if type(first) is not int or type(end) is not int or end!=expiry(first,days) or datetime.fromtimestamp(first,IST).date().isoformat()!=day:
                 raise RetentionError()
             if end<=cutoff:
                 continue
@@ -214,7 +217,7 @@ def publish_checkpoint():
     ledger=Ledger()
     with closing(ledger.sql) as db:
         verify(db)
-        ledger.expire(cutoff)
+        ledger.maintain(cutoff,cfg)
         ledger.save()
         ledger_counts=public_counts(db,cfg)
         if cfg["logging"]["performance_metrics"]:
