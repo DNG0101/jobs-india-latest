@@ -61,10 +61,10 @@ with tempfile.TemporaryDirectory() as temp:
     cfg["source"]["adapter"]="direct_jobs"
     cfg["extraction"]["fields"]["discovered_on"]="discovered_on"
     src["saved"]["records"]=[]
-    src["live"]["records"]=[row("2026-12-05","00:00:00",n,"Older "+str(n),"https://example.org/"+str(n)) for n in (1,2)]
+    src["live"]["records"]=[row("2026-12-05","00:00:00",n,"Older "+str(n),"https://example.org/"+str(n)) for n in (1,2,3,4)]
     for record in src["live"]["records"]:
         record["fields"]["discovered_on"]="2026-11-30 00:00:00"
-    src["live"]["records"][1]["fixed_discovery"]=True
+    src["live"]["records"][3]["fixed_discovery"]=True
     publish(Path("frontend"),destination=root/"fixed",source=src,now=publication_time+172800,
             config=cfg,runtime={"consecutive_failures":0})
     from src.retention import expiry
@@ -101,6 +101,8 @@ with tempfile.TemporaryDirectory() as temp:
     }
     function counts(expected,total,range){
       const buttons=[...get('days').children];
+      check([...get('rows').rows].every((row,i)=>row.dataset.serial===String(i+1) &&
+        row.cells[0].textContent===String(i+1)), 'consecutive visible S.No. for '+range);
       check(buttons.length===Object.keys(expected).length && buttons.every(b=>
         b.textContent.endsWith(' ('+expected[b.dataset.date]+')')), 'date navigation counts');
       check(get('total').textContent===String(total) && get('range').textContent===range &&
@@ -278,7 +280,7 @@ with tempfile.TemporaryDirectory() as temp:
       if(!sessionStorage.reloaded){sessionStorage.reloaded='yes';location.reload();}
       else{
         get('source').value='live';get('source').onchange();
-        counts({'2026-12-03':2,'2026-12-02':1,'2026-12-01':1},2,'1–3');
+        counts({'2026-12-03':2,'2026-12-02':1,'2026-12-01':1},2,'1–2');
         check(days().length===3 && get('rows').children.length===2,'three dates');
         check(get('rows').querySelectorAll('a').length===1,'safe links');checkLinks();
         const layout=()=>{
@@ -303,11 +305,11 @@ with tempfile.TemporaryDirectory() as temp:
         }
         let copied;Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{copied=s}}});
         const range=(a,b)=>{get('first').value=a;get('last').value=b;get('first').oninput()};
-        for(const [a,b] of [['',3],['abc',3],[1.5,3],[-1,3],[0,3],[3,1],[1,4],[2,2]]){
+        for(const [a,b] of [['',2],['abc',2],[1.5,2],[-1,2],[0,2],[2,1],[1,3],[3,3]]){
           range(a,b);check(get('copy').disabled && get('whatsapp').disabled,'invalid range '+a+' to '+b);
         }
-        range(1,3);await get('copy').onclick();
-        check(copied===['1.title: A line,url:https://example.org/a','3.title: B,url:javascript:alert(1)'].join(String.fromCharCode(10)),'exact multiline text');
+        range(1,2);await get('copy').onclick();
+        check(copied===['1.title: A line,url:https://example.org/a','2.title: B,url:javascript:alert(1)'].join(String.fromCharCode(10)),'exact multiline text');
         const drafts=[];
         document.addEventListener('click',event=>{
           const anchor=event.target.closest('a');
@@ -327,8 +329,8 @@ with tempfile.TemporaryDirectory() as temp:
         navigator.clipboard.writeText=async()=>{throw Error('denied')};
         await get('copy').onclick();check(!get('fallback').hidden && get('fallback').value===copied,'manual copy');
         navigator.clipboard.writeText=writer;
-        get('first').value=3;get('first').oninput();await get('copy').onclick();
-        check(get('selection').textContent==='1 selected' && get('rows').querySelectorAll('.selected').length===1 && copied==='3.title: B,url:javascript:alert(1)','inclusive range');
+        get('first').value=2;get('first').oninput();await get('copy').onclick();
+        check(get('selection').textContent==='1 selected' && get('rows').querySelectorAll('.selected').length===1 && copied==='2.title: B,url:javascript:alert(1)','inclusive range');
         get('whatsapp').click();
         check(!get('phoneDialog').open && drafts.length===2 && drafts[1].pathname==='/12025550123'
           && drafts[1].searchParams.get('text')===copied,'reuse changed number with latest range');
@@ -337,7 +339,7 @@ with tempfile.TemporaryDirectory() as temp:
         stage='new';now+=6500;await pause(1700);
         check(unchangedDownloads===1,'unchanged date reused after mixed and valid updates');
         check(get('title').textContent==='New snapshot' && get('alert').hidden,'snapshot recovered');
-        counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–500');
+        counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–3');
         get('source').value='saved';get('source').onchange();
         fits('dashboard');
         check(get('scroll').classList.contains('virtual'),'large list stays scrollable');
@@ -356,23 +358,23 @@ with tempfile.TemporaryDirectory() as temp:
           check(get('total').textContent==='2' && get('selection').textContent==='2 selected','filter '+key);
         }
         get('sort-date').click();
-        check(get('sort-date').parentElement.getAttribute('aria-sort')==='descending' && get('rows').firstChild.dataset.serial==='1999','newest first');
+        check(get('sort-date').parentElement.getAttribute('aria-sort')==='descending' && get('rows').firstChild.dataset.serial==='1','newest first');
         get('sort-date').click();
-        check(get('rows').firstChild.dataset.serial==='2000','discovery ascending');
-        range(1999,1999);await get('copy').onclick();
-        check(copied.startsWith('Job 1999') && !copied.includes('Job 2000'),'filtered date sort range');
+        check(get('rows').firstChild.dataset.serial==='2','discovery ascending');
+        range(1,1);await get('copy').onclick();
+        check(copied.startsWith('Job 1'+String.fromCharCode(10)+'Title: Job 1999') && !copied.includes('Job 2000'),'filtered date sort range');
         get('sort-serial').click();
-        check(get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending' && get('rows').firstChild.dataset.serial==='1999','serial ascending');checkLinks();
+        check(get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending' && get('rows').firstChild.dataset.serial==='1','serial ascending');checkLinks();
         get('sort-serial').click();
-        check(get('rows').firstChild.dataset.serial==='2000','serial descending');
+        check(get('rows').firstChild.dataset.serial==='2','serial descending');
         get('days').lastChild.click();
         check(get('total').textContent==='1' && get('filters').hidden,'new date resets filters');
         get('days').firstChild.click();
-        check(get('rows').firstChild.dataset.serial==='501' && get('first').value==='501' &&
-          get('last').value==='2000' && get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending','date restores serial order and range');
+        check(get('rows').firstChild.dataset.serial==='1' && get('first').value==='1' &&
+          get('last').value==='1500' && get('sort-serial').parentElement.getAttribute('aria-sort')==='ascending','date restores serial order and range');
         get('clearFilters').click();check(get('total').textContent==='1500','reset filter');
-        range(1999,2000);await get('copy').onclick();
-        const expected=[1999,2000].map(n=>['Job '+n,'Title: Job '+n,'Company: Example','Location: India',
+        range(1499,1500);await get('copy').onclick();
+        const expected=[1999,2000].map(n=>['Job '+(n-500),'Title: Job '+n,'Company: Example','Location: India',
           'Skills: Python, SQL','Seniority: Senior','Job Type: Full-time','URL: https://example.org/'+n].join('\\n')).join('\\n\\n');
         get('whatsapp').click();
         check(drafts[2].searchParams.get('text')===copied,'multiline offscreen WhatsApp draft');
@@ -385,7 +387,7 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('fallback').value===expected,'manual copy matches details');
         navigator.clipboard.writeText=writer;
         get('scroll').scrollTop=get('scroll').scrollHeight;await pause(150);
-        check(get('rows').querySelector('[data-serial="2000"]'),'virtual scroll to last record');checkLinks();
+        check(get('rows').querySelector('[data-serial="1500"]'),'virtual scroll to last record');checkLinks();
         get('source').value='live';get('source').onchange();
         check(get('pub').textContent.includes('Partial source update'),'partial snapshot counted');
         get('days').lastChild.click();
@@ -402,16 +404,20 @@ with tempfile.TemporaryDirectory() as temp:
         document.dispatchEvent(new Event('visibilitychange'));await pause(1400);
         check(!get('alert').hidden,'offline stale snapshot retained');
         get('days').lastChild.click();
-        counts({'2026-12-05':0,'2026-12-03':2},2,'3–500');
+        counts({'2026-12-05':0,'2026-12-03':2},2,'1–2');
+        range(2,2);
         stage='broken';now+=6500;
         document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
         check(!get('alert').hidden,'invalid metadata reported');
         // Serial 3 expired at 00:00:01. The retained snapshot must still age offline.
-        counts({'2026-12-05':0,'2026-12-03':1},1,'500–500');
+        counts({'2026-12-05':0,'2026-12-03':1},1,'1–1');
+        check(get('first').value==='1' && get('last').value==='1','range follows remaining job after expiry');
+        await get('copy').onclick();
+        check(copied.startsWith('Job 1'+String.fromCharCode(10)+'Title: New job'),'surviving job copied with updated number');
         stage='fixed';now+=6500;
         document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
-        counts({'2026-12-05':1},1,'2–2');
-        check(get('rows').textContent.includes('Older 2') && !get('copy').disabled,'fixed date overrides rolling age only for new matches');
+        counts({'2026-12-05':1},1,'1–1');
+        check(get('rows').textContent.includes('Older 4') && !get('copy').disabled,'fixed date overrides rolling age only for new matches');
         stage='calendar';now+=6500;
         document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
         counts({'2026-12-05':1,'2026-12-04':1,'2026-12-03':1,'2026-12-02':1},1,'1–1');

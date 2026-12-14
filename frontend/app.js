@@ -710,8 +710,8 @@ function orderRows(list,order){
   const direction=order==='date_ascending'?1:-1;
   return [...list].sort((a,b)=>{
     const left=a.fields.discovered_on,right=b.fields.discovered_on;
-    if(!left || !right)return Number(!left)-Number(!right)||a.serial_number-b.serial_number;
-    return direction*String(left).localeCompare(String(right))||a.serial_number-b.serial_number;
+    if(!left || !right)return Number(!left)-Number(!right)||a.displaySerial-b.displaySerial;
+    return direction*String(left).localeCompare(String(right))||a.displaySerial-b.displaySerial;
   });
 }
 function selected(countOnly=false){
@@ -719,13 +719,13 @@ function selected(countOnly=false){
   if(c.range_selection && (![el('first'),el('last')].every(input=>/^[0-9]+$/.test(input.value))||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<Number(el('first').min)||hi>Number(el('last').max)||lo>hi))return countOnly?0:[];
   const now=Date.now();
   // The unsorted selection index is always ascending, even in discovery order.
-  if(!countOnly && sortOrder.startsWith('date'))return shown.filter(r=>(!c.range_selection || (r.serial_number>=lo && r.serial_number<=hi)) && eligible(r,now));
+  if(!countOnly && sortOrder.startsWith('date'))return shown.filter(r=>(!c.range_selection || (r.displaySerial>=lo && r.displaySerial<=hi)) && eligible(r,now));
   const items=countOnly?serialIndex:shown;
   const descending=!countOnly && (sortOrder||model.cfg.display.row_order)==='serial_descending';
   function boundary(value,after){
     let start=0,end=items.length;
     while(start<end){
-      const mid=Math.floor((start+end)/2),serial=items[mid].serial_number;
+      const mid=Math.floor((start+end)/2),serial=items[mid].displaySerial;
       if((descending?serial>value:serial<value)||(after&&serial===value))start=mid+1;
       else end=mid;
     }
@@ -790,7 +790,7 @@ function mountRows(body,records,makeRow,threshold,reset){
         pool.set(i,tr);
         tr.setAttribute('aria-rowindex',i+2);
       }
-      if(body.id==='rows' && isSelected(records[i].serial_number))tr.classList.add('selected');
+      if(body.id==='rows' && isSelected(records[i].displaySerial))tr.classList.add('selected');
       fragment.append(tr);
     }
     space(records.length-end);
@@ -843,13 +843,26 @@ function render(reset=false){
     el('phoneDialog').close();
     el('scroll').scrollLeft=0;
   }
-  const list=filterRows(byDay.get(day),meta.columns);
-  const lo=list[0]?.serial_number,hi=list.at(-1)?.serial_number;
-  serialIndex=list;
-  shown=orderRows(list,sortOrder||display.row_order);
+  // Number only visible jobs before sorting. Never modify the verified snapshot.
+  const list=filterRows(byDay.get(day),meta.columns).map((row,i)=>({...row,displaySerial:i+1}));
+  const lo=list[0]?.displaySerial,hi=list.at(-1)?.displaySerial;
   const key=JSON.stringify([model.version,dataset,today,day,list.length,outsideWindow,feedCount,days.map(d=>[d,byDay.get(d).length]),lo,hi]);
   if(!reset && signature===key)return;
   const fullRange=el('first').value===el('first').min && el('last').value===el('last').max;
+  // A refresh can move a custom range to unrelated jobs. Keep its original
+  // members if they remain contiguous, otherwise require a new selection.
+  let adjusted=null;
+  if(!reset && !fullRange && rangeContext===dataset+day && serialIndex.length){
+    const from=el('first').valueAsNumber,to=el('last').valueAsNumber;
+    if(Number.isSafeInteger(from) && Number.isSafeInteger(to) && from>=1 && from<=to && to<=serialIndex.length){
+      const ids=new Set(serialIndex.slice(from-1,to).map(r=>r.serial_number));
+      const kept=list.filter(r=>ids.has(r.serial_number));
+      adjusted=kept.length && kept.at(-1).displaySerial-kept[0].displaySerial+1===kept.length
+        ? [kept[0].displaySerial,kept.at(-1).displaySerial] : ['',''];
+    }else adjusted=['',''];
+  }
+  serialIndex=list;
+  shown=orderRows(list,sortOrder||display.row_order);
   signature=key;
   const noun=cfg.application.record_name_plural.toLocaleLowerCase('en');
   el('title').textContent=cfg.application.name;document.title=cfg.application.name;
@@ -872,8 +885,8 @@ function render(reset=false){
   }));
   el('head').replaceChildren(tableHead(meta,display));
   function recordRow(r){
-    const tr=document.createElement('tr');tr.dataset.serial=r.serial_number;
-    if(display.show_serial_number)cell(tr,'td',(r.legacy_slot?meta.name+' · ':'')+r.serial_number);
+    const tr=document.createElement('tr');tr.dataset.serial=r.displaySerial;
+    if(display.show_serial_number)cell(tr,'td',r.displaySerial);
     for(const col of meta.columns)cell(tr,'td',r.fields[col],true);
     if(display.show_scraped_time)cell(tr,'td',timeFmt.format(Date.parse(r.first_scraped_at)));
     if(display.show_expiry_time)cell(tr,'td',timeFmt.format(Date.parse(r.expires_at)));
@@ -912,6 +925,7 @@ function render(reset=false){
     const wasDisabled=input.disabled;
     input.min=lo??1;input.max=hi??'';input.disabled=!list.length;
     if(reset || fullRange || rangeContext!==dataset+day || !list.length || wasDisabled)input.value=(id==='first'?lo:hi)??'';
+    else if(adjusted)input.value=adjusted[id==='first'?0:1];
   }
   rangeContext=dataset+day;el('feedback').textContent='';el('fallback').hidden=true;selection();
   const sourceNote=dataset==='saved' ? 'Saved search response · Direct employer links' :
@@ -939,10 +953,10 @@ function formatCopy(rows, columns, cfg){
       return prefixes[i]+value;
     });
     if(details){
-      if(c.include_serial_number)values.unshift(cfg.application.record_name+' '+r.serial_number);
+      if(c.include_serial_number)values.unshift(cfg.application.record_name+' '+r.displaySerial);
       return values.join('\n');
     }
-    return (c.include_serial_number?r.serial_number+c.serial_separator:'')+values.join(c.field_separator);
+    return (c.include_serial_number?r.displaySerial+c.serial_separator:'')+values.join(c.field_separator);
   });
   return lines.join(details?'\n\n':c.record_separator);
 }

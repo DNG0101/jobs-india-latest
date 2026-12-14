@@ -120,7 +120,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `show_expiry_time` | `false` | Editable | Show each row's expiry time. |
 | `show_last_successful_update` | `true` | Editable | Show the last successful API scrape time. |
 | `show_partial_update_status` | `true` | Editable | Show a partial-publication indicator when applicable. |
-| `show_serial_number` | `true` | Editable | Display assigned serials. |
+| `show_serial_number` | `true` | Editable | Show consecutive numbers starting at 1 for each filtered date. Database serials remain unchanged. |
 | `row_order` | `"serial_ascending"` | Editable | Choose serial_ascending or serial_descending. |
 | `auto_refresh_seconds` | `60` | Editable | Seconds between fetches of published Pages data. |
 | `expiry_check_seconds` | `1` | Editable | Seconds between fallback expiry checks. The nearest expiry, IST midnight and Pages refresh are scheduled independently. |
@@ -143,7 +143,7 @@ The top-level `schema_version` is fixed at `1`. An unknown key or an unsupported
 | `field_separator` | `","` | Fixed | Compact mode only. Text between consecutive fields. |
 | `key_value_separator` | `":"` | Fixed | Compact separator. Details mode adds one space by default. |
 | `record_separator` | `"\n"` | Fixed | Compact separator between copied rows. The JSON newline escape produces one line per record. |
-| `preserve_original_serial_numbers` | `true` | Fixed | Keep serial gaps in copied output. |
+| `preserve_original_serial_numbers` | `true` | Fixed | Preserve the on-screen S.No. in copied output, even when copying only part of the list. |
 | `skip_expired_records` | `true` | Fixed | Exclude records expired at selection time. |
 | `normalize_embedded_newlines` | `true` | Fixed | Replace embedded line breaks so each value occupies one line. |
 | `clipboard_fallback` | `true` | Fixed | Offer selectable plain text when browser clipboard access fails. |
