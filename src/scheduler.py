@@ -149,6 +149,29 @@ def publication(c,s,mode,now):
 
 
 
+def verify_dashboard(state, mode):
+    """Bind a passed browser check to the exact frontend and publisher inputs."""
+    import sys
+    from .errors import PublicationError
+    root=Path(__file__).resolve().parents[1]
+    stamp=hashlib.sha256(subprocess.check_output([
+        "git","-C",str(root),"rev-parse","HEAD:frontend","HEAD:src/publisher.py",
+        "HEAD:tests/frontend/browser_check.py","HEAD:tests/fixtures/remotive-config.json",
+        "HEAD:tests/fixtures/industry-url.txt"],timeout=10)).hexdigest()
+    if state.get("verified_dashboard")==stamp:
+        return
+    # The normal push job already ran this check on the same checkout.
+    if os.getenv("GITHUB_EVENT_NAME")!="push" or mode=="recovery":
+        print("Checking changed dashboard before deployment.")
+        env={k:os.environ[k] for k in ("PATH","HOME","LANG","TMPDIR","XDG_RUNTIME_DIR") if k in os.environ}
+        try:
+            subprocess.run([sys.executable,"tests/frontend/browser_check.py"],
+                           cwd=root,env=env,check=True,timeout=110)
+        except (OSError,subprocess.SubprocessError):
+            raise PublicationError.issue("Dashboard check failed. Keep the previous deployment and inspect the browser test.") from None
+    state["verified_dashboard"]=stamp
+
+
 def cli():
     parser=argparse.ArgumentParser()
     parser.add_argument("action",choices=("plan","stage","ack","nack"))
@@ -189,7 +212,10 @@ def cli():
         output("secret",c["source"]["authentication_secret_name"] or "UNCONFIGURED_SOURCE_SECRET")
         print("Source request "+("reserved" if ok else "skipped")+f" ({args.mode}).")
     elif args.action=="stage":
-        output("deploy",str(publication(c,s,args.mode,now)).lower())
+        deploy=publication(c,s,args.mode,now)
+        if deploy and os.getenv("GITHUB_ACTIONS")=="true":
+            verify_dashboard(s,args.mode)
+        output("deploy",str(deploy).lower())
         if os.getenv("GITHUB_ACTIONS")=="true" and c["source"]["adapter"]=="direct_jobs":
             s["staged_inputs"]=input_digest(s)
     elif args.action=="ack":

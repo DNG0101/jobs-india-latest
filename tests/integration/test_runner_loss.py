@@ -105,7 +105,11 @@ class RunnerLoss(unittest.TestCase):
                 with patch("src.main.fetch_configured",side_effect=AssertionError("Offline recovery contacted source")):
                     recovery.rebuild()
                     publish(ROOT/"frontend")
-                schedule("stage")
+                # The push pipeline has already checked this frontend. Simulate
+                # that event while exercising the real stamp and staging logic.
+                with patch.dict(os.environ,GITHUB_EVENT_NAME="push"):
+                    schedule("stage")
+                self.assertRegex(scheduler.load()["verified_dashboard"],r"^[a-f0-9]{64}$")
                 checkpoint.checkpoint()
             def contents(site):
                 index=json.loads((site/"data/dates.json").read_bytes())

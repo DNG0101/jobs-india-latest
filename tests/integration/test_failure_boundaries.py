@@ -76,3 +76,31 @@ class FailureBoundaries(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"checkpoint failed"),timed("persistence"):
                 raise RuntimeError("checkpoint failed")
             self.assertTrue(observations()["metrics_incomplete"])
+
+    def test_recovery_rechecks_changed_dashboard_without_credentials(self):
+        from src.scheduler import verify_dashboard
+        state={}
+        with patch.dict(os.environ,GITHUB_EVENT_NAME="workflow_run",PUBLICATION_GITHUB_TOKEN="test",SOURCE_TOKEN="test"), \
+             patch("subprocess.check_output",return_value=b"first") as revision,patch("subprocess.run") as run:
+            verify_dashboard(state,"recovery")
+            verify_dashboard(state,"normal")
+            run.assert_called_once()
+            self.assertNotIn("PUBLICATION_GITHUB_TOKEN",run.call_args.kwargs["env"])
+            self.assertNotIn("SOURCE_TOKEN",run.call_args.kwargs["env"])
+            revision.return_value=b"changed"
+            verify_dashboard(state,"normal")
+            self.assertEqual(run.call_count,2)
+
+    def test_failed_browser_check_never_marks_new_dashboard_verified(self):
+        from src.scheduler import verify_dashboard
+        from src.errors import PublicationError
+        from subprocess import CalledProcessError
+        state={"verified_dashboard":"old"}
+        with patch.dict(os.environ,GITHUB_EVENT_NAME="push"),patch("subprocess.check_output",return_value=b"new"), \
+             patch("subprocess.run",side_effect=CalledProcessError(1,"browser")) as run:
+            with self.assertRaises(PublicationError):
+                verify_dashboard(state,"recovery")
+            self.assertEqual(state["verified_dashboard"],"old")
+            verify_dashboard(state,"normal")
+            run.assert_called_once()
+            self.assertNotEqual(state["verified_dashboard"],"old")
