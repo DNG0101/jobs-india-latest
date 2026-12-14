@@ -8,7 +8,7 @@
   },
   "scraping": {
     "enabled": true,
-    "interval_minutes": 180,
+    "interval_minutes": 360,
     "eligibility_minutes": 30,
     "maximum_automatic_per_day": 4,
     "discovered_from": null,
