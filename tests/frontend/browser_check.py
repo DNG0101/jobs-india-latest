@@ -387,7 +387,8 @@ with tempfile.TemporaryDirectory() as temp:
         stage='broken';now+=6500;
         document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
         check(!get('alert').hidden,'invalid metadata reported');
-        counts({'2026-12-05':0,'2026-12-03':2},2,'3–500');
+        // Serial 3 expired at 00:00:01. The retained snapshot must still age offline.
+        counts({'2026-12-05':0,'2026-12-03':1},1,'500–500');
         stage='fixed';now+=6500;
         document.dispatchEvent(new Event('visibilitychange'));await pause(1600);
         counts({'2026-12-05':1},1,'2–2');
