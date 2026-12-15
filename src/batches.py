@@ -52,6 +52,14 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
         if cfg["extraction"]["fields"].get("url")=="url":
             columns=cfg["extraction"]["fields"]
             ledger.index_listings(columns)
+    if faults.origins:
+        if len(faults.origins)!=len(records):
+            from .errors import StateCorruptionError
+            raise StateCorruptionError.issue("URL attribution does not match projected records")
+        ledger.sql.execute("""CREATE TABLE IF NOT EXISTS job_origins(
+            uid INTEGER NOT NULL REFERENCES active(uid) ON DELETE CASCADE,
+            origin BLOB NOT NULL CHECK(length(origin)=32),
+            PRIMARY KEY(uid,origin)) WITHOUT ROWID""")
     seen=set()
     iterator=iter(records)
     offset=0
@@ -78,6 +86,13 @@ def apply(ledger, name, scope, records, first, cfg, replace, complete, persist, 
                 with atomic_record(ledger):
                     outcome=ledger.accept(name,keys,fields,first,now,cfg["deduplication"]["update_existing_records"],
                                           record_seen,allow_return,columns)
+                    if faults.origins and record_seen.pending:
+                        uid,=record_seen.pending
+                        # ReverseBatch yields the last valid projection first.
+                        ledger.sql.executemany("""INSERT INTO job_origins(uid,origin)
+                            SELECT uid,? FROM active WHERE uid=? AND dataset='live' AND expires_at>?
+                            ON CONFLICT(uid,origin) DO NOTHING""",
+                            ((bytes.fromhex(key),uid,now) for key in faults.origins[-1-offset]))
                     if fixed_date and outcome in ("accepted","returned"):
                         uid,=record_seen.pending
                         ledger.sql.execute("INSERT INTO fixed_discovery VALUES (?)",(uid,))

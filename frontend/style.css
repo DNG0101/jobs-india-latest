@@ -131,3 +131,11 @@ dialog.panel{overflow:auto}
 .urlCheck[data-tone="ok"]{background:#dcf5e9;color:#08533d}
 .urlCheck[data-tone="warn"]{background:#fff1d5;color:#784400}
 .urlCheck[data-tone="bad"]{background:#ffe5e3;color:#89261c}
+.serialTools,.urlHistory{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end;margin:.7rem 0}
+.serialTools label{min-width:0;max-width:100%}
+#serials{width:min(20rem,100%);min-width:0}
+#serialHint,.urlHistory{color:#455f61;font-size:.85rem}
+#serialHint{align-self:center}
+#urlList .urlHistory button{color:var(--green);text-align:left;white-space:normal;overflow-wrap:anywhere;max-width:100%;background:#eff8f5}
+#serials[aria-invalid=true]{border-color:#a53927}
+@media(max-width:600px){.serialTools label,#serials{width:100%}}

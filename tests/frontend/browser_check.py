@@ -86,6 +86,15 @@ with tempfile.TemporaryDirectory() as temp:
     (data/"status.json").write_bytes(raw)
     index=json.loads((data/"dates.json").read_text())
     index["hashes"]["status"]=sha256(raw).hexdigest()
+    for date in ("2026-12-02","2026-12-03"):
+        path=data/(date+".json")
+        page=json.loads(path.read_text())
+        for record in page["records"]:
+            if record["dataset"]=="live" and record["serial_number"] in (1,500):
+                record["origins"]=[key]
+        raw=json.dumps(page,separators=(",",":")).encode()
+        path.write_bytes(raw)
+        index["hashes"][date]=sha256(raw).hexdigest()
     (data/"dates.json").write_text(json.dumps(index))
     broken=root/"broken"/"data"
     broken.mkdir(parents=True)
@@ -202,6 +211,14 @@ with tempfile.TemporaryDirectory() as temp:
         const vault=localStorage.getItem('jobs-india-latest.owner.v1');
         check(vault && !vault.includes(account) && !get('pat').value,'encrypted local storage');
         const waitFor=async predicate=>{for(let i=0;i<100 && !predicate();i++)await pause(50);check(predicate(),'URL update timed out '+get('urlStatus').textContent)};
+        const serialInput=value=>{get('serials').value=value;get('serials').oninput();};
+        serialInput('1, 8,9,8');
+        check([...get('rows').rows].map(r=>r.dataset.serial).join(',')==='1,8,9' &&
+              get('selection').textContent==='3 selected','specific daily serials');
+        serialInput('1,,9');
+        check(get('copy').disabled && get('serials').getAttribute('aria-invalid')==='true','reject empty entries');
+        get('clearSerials').click();
+        check(get('total').textContent==='1500','clear serials');
         get('manageUrls').click();await waitFor(()=>!get('urlEditor').hidden);
         fits('urlPanel');
         check(get('urlPanel').open && get('urlPanel').matches(':modal'),'browser URL modal');
@@ -209,6 +226,19 @@ with tempfile.TemporaryDirectory() as temp:
         const submit=value=>{get('urlInput').value=value;get('saveUrl').click()};
         submit(extra+'&lang=');check(!writes && !get('saveUrl').disabled,'reject explicit blank language');
         await waitFor(()=>get('urlList').querySelector('.urlCheck').textContent.includes('30 of 35 eligible'));
+        const historyButtons=()=>get('urlList').querySelectorAll('.urlHistory button');
+        await waitFor(()=>historyButtons().length===2);
+        check(historyButtons()[0].textContent.includes('2026-12-03 · S.No. 1, 3'),'URL history first date');
+        historyButtons()[0].click();
+        check(!get('urlPanel').open && get('serials').value==='1, 3' && get('total').textContent==='2' &&
+              get('rows').lastChild.dataset.serial==='3','URL picks nonconsecutive jobs');
+        get('manageUrls').click();await waitFor(()=>!get('saveUrl').disabled && historyButtons().length===2);
+        historyButtons()[1].click();
+        check(get('days').querySelector('[aria-current]').dataset.date==='2026-12-02' &&
+              get('serials').value==='1' && get('rows').textContent.includes('Yesterday'),'URL selects past date');
+        get('source').value='saved';get('source').onchange();
+        check(!get('serials').value && get('total').textContent==='1500','reset date and dataset');
+        get('manageUrls').click();await waitFor(()=>!get('saveUrl').disabled);
         submit('https://example.org/remote-jobs?location=India');
         check(!writes && !get('saveUrl').disabled,'reject unrelated domain');
         submit(extra+'&token=bad');check(!writes && !get('saveUrl').disabled,'reject credentials');

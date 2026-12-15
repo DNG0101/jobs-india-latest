@@ -36,6 +36,12 @@ After unlocking, click **Browser URLs**. Close the window with **Close** or Esca
 
 **Update dashboard configuration** uses the existing Actions write permission. The owner-only workflow validates one change, checks that config.json has not changed, and pushes a normal commit to main. No Contents write permission is needed on the browser token. **Reload** discards the draft and reads main again. If a save is unconfirmed, check **View URL updates** before retrying. Wait for confirmation before using **Scrape now**. Saving alone does not request jobs.
 
+## Find jobs by serial number or Browser URL
+
+Choose a date and type `1, 8, 9` in **Show S.Nos.** to display just those jobs. Repeated numbers count once. Copy and WhatsApp operate on the visible matches within the selected range. **Show all** clears the serial list. Changing dates clears it too.
+
+Open **Browser URLs** and click a date with its serial numbers. The dashboard opens that date, clears column filters, fills Show S.Nos. and displays the jobs matched by that link. A shared job can appear under several links with the same daily serial. History follows active jobs on their first scrape date, uses the same retention and discovery rules, and updates the numbers as jobs expire. Latest scrape counts can differ from retained matches. Earlier jobs acquire links when seen again in an identifiable response. Incomplete batches with missing positions do not create guesses.
+
 ## Combine several Remotive searches
 
 Edit [config.json](config.json) on main. Keep your existing URL inside **source.search_url** and add a comma followed by each additional quoted browser URL before the closing bracket. Here is an example with two searches.

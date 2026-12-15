@@ -134,19 +134,27 @@ def project_response(file, c, batch, faults=None):
     if c["source"]["api_url"]==SEARCH_API:
         plan=search_plan(c["source"]["search_url"])
         expected=len(plan)
-        targets=[{job_id(url) for url in urls} for _,urls in plan]
+        from .search_status import url_id
+        targets=[]
+        for _,urls in plan:
+            mapping={}
+            for url in urls:
+                mapping.setdefault(job_id(url),[]).append(url_id(url))
+            targets.append({k:tuple(v) for k,v in mapping.items()})
+        # Aligned with valid projections only. Share hashes across hits.
+        origins=[]
         individual={}
         def search_hit(member,raw):
             nonlocal ordinal
             ids=targets[len(stats)]
-            if ids=={None}:
-                return visit(member,raw)
-            identifier=hit_job_id(raw)
+            identifier=None if len(ids)==1 and None in ids else hit_job_id(raw)
             if identifier not in ids and None not in ids:
                 ordinal+=1
                 return
             before=(len(batch),faults.count)
             visit(member,raw)
+            if len(batch)>before[0]:
+                origins.append(ids.get(None,())+(ids.get(identifier,()) if identifier else ()))
             if identifier and identifier in ids:
                 count=individual.setdefault(identifier,dict(hits=0,valid=0,invalid=0))
                 count["hits"]+=1
@@ -170,7 +178,9 @@ def project_response(file, c, batch, faults=None):
         print(f"Search result groups received {groups} of {expected}")
         faults.search_groups=stats
         emit(search_groups=[{k:v for k,v in g.items() if k!="individual"} for g in stats],search_expected=expected,incomplete=groups!=expected)
-        if len(stats)!=expected and any(ids!={None} for ids in targets):
+        if len(stats)==expected:
+            faults.origins=origins
+        elif any(set(ids)!={None} for ids in targets):
             # A missing slot could route an unrelated title match to a general search.
             raise ExtractionError.issue("Incomplete job page batch. Cannot verify result positions")
         if not groups:

@@ -63,6 +63,11 @@
 <input id="filterSearch" type="search" placeholder="Search values" aria-label="Search filter values">
 <div class="actions"><button id="checkAll">Select all</button><button id="uncheckAll">Clear</button></div>
 <div id="options"></div><button id="applyFilter">Apply filter</button></dialog>
+<div class="serialTools">
+<label for="serials">Show S.Nos.<input id="serials" type="text" autocomplete="off" placeholder="1, 8, 9" aria-describedby="serialHint"></label>
+<button id="clearSerials" type="button" hidden>Show all</button>
+<span id="serialHint" role="status">Enter numbers separated by commas for this date.</span>
+</div>
 <div id="tools"><label>From S.No.<input id="first" type="number" min="1" step="1" inputmode="numeric"></label><label>To S.No.<input id="last" type="number" min="1" step="1" inputmode="numeric"></label>
 <div class="shareActions"><button id="copy" disabled>Copy</button><button id="whatsapp" disabled>WhatsApp</button></div>
 <button id="changeNumber" type="button" hidden>Change number</button><span id="selection" aria-live="polite"></span></div>

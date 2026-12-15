@@ -298,6 +298,7 @@ class Ledger:
         self.alias("url",url,uid)
         self.alias("fp",fp,uid)
         if uid in seen:
+            seen.add(uid)  # RecordSeen also tracks the current hit for URL attribution.
             return "duplicates"
         payload=json.dumps(fields,ensure_ascii=False,separators=(",",":"))
         # Cleanup removes expired payloads before the request. A hidden row
@@ -363,13 +364,19 @@ class Ledger:
         fixed=name=="live" and self.sql.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixed_discovery'").fetchone()
         marker="uid IN (SELECT uid FROM fixed_discovery)" if fixed else "0"
-        for first,expires,day,serial,fields,legacy,selected in self.sql.execute(
-                "SELECT first_scraped_at,expires_at,date,serial_number,fields,legacy_slot,"+marker+
+        tracked=name=="live" and self.sql.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_origins'").fetchone()
+        origins=("(SELECT group_concat(hex(origin)) FROM job_origins WHERE uid=published_rows.uid)"
+                 if tracked else "NULL")
+        for first,expires,day,serial,fields,legacy,selected,links in self.sql.execute(
+                "SELECT first_scraped_at,expires_at,date,serial_number,fields,legacy_slot,"+marker+","+origins+
                 " FROM published_rows WHERE dataset=? ORDER BY date,serial_number",(name,)):
             record=dict(first_seen=first,expires=expires,day=day,serial=serial,fields=json.loads(fields),
                         first_scraped_at=first,expires_at=expires,date=day,serial_number=serial,legacy_slot=bool(legacy))
             if selected:
                 record["fixed_discovery"]=True
+            if links:
+                record["origins"]=sorted(links.lower().split(","))
             yield record
 
     def select_scope(self,name,scope):

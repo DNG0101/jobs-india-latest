@@ -119,6 +119,7 @@ class RecordFaults:
         self.count = 0
         self.incomplete = False
         self.search_groups = None
+        self.origins = []
 
     def reject(self, ordinal, issue):
         self.count += 1

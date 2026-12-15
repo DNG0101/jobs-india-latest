@@ -82,7 +82,8 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
                 last_successful_scrape=iso(source["last_success"]) if source["last_success"] is not None else None,
                 interval_minutes=cfg["scraping"]["interval_minutes"])
     if cfg["source"]["api_url"]==SEARCH_API:
-        from .search_status import public_checks
+        from .search_status import public_checks,url_id
+        allowed_origins={url_id(u) for u in search_urls(cfg["source"]["search_url"])}
         verified=public_checks(cfg["source"]["search_url"],runtime)
         if verified:
             status["search_checks"]=verified
@@ -141,6 +142,10 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
                       expires_at=iso(end),fields=fields,legacy_slot=bool(row.get("legacy_slot")))
             if direct and row.get("fixed_discovery") is True:
                 item["fixed_discovery"]=True
+            if dataset=="live" and cfg["source"]["api_url"]==SEARCH_API:
+                origins=sorted(allowed_origins.intersection(row.get("origins",())))
+                if origins:
+                    item["origins"]=origins
             groups.setdefault(day,[]).append(item)
             legacy.append(dict(item,first_scraped_at=first,expires_at=end,first_seen=first,expires=end,day=day,serial=serial))
             flat=fields.copy()

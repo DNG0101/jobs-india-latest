@@ -178,6 +178,11 @@ class SearchPOST(unittest.TestCase):
             self.assertEqual(run([a,b],["ABC","BD"]),merged)
             self.assertEqual(scheduler.load()["ingestion_progress"]["live"]["duplicates"],3)
             publish(frontend=frontend)
+            from src.search_status import url_id
+            rows=json.loads(Path("dist/records.json").read_text())["live"]["records"]
+            self.assertEqual({r["fields"]["title"]:r["origins"] for r in rows},
+                             {"A":[url_id(a)],"B":sorted([url_id(a),url_id(b)]),
+                              "C":[url_id(a)],"D":[url_id(b)]})
             marks=json.loads(Path("dist/data/status.json").read_text())["search_checks"]
             self.assertEqual(sorted((v["state"],v["hits"]) for v in marks.values()),[("working",2),("working",3)])
             self.assertEqual([r["title"] for r in json.loads(Path("dist/jobs.json").read_text())],[title for _,title in merged])
@@ -254,7 +259,14 @@ class SearchPOST(unittest.TestCase):
             try:
                 ledger.expire(now)
                 with patch("src.batches.time.time",return_value=now):
-                    batches.apply(ledger,"live","scope",rows,now,cfg,False,True,ledger.save)
+                    from src.validation import RecordFaults
+                    faults=RecordFaults("live")
+                    faults.origins=[(f"{seconds:064x}",)]*len(rows)
+                    batches.apply(ledger,"live","scope",rows,now,cfg,False,True,ledger.save,faults=faults)
+                if seconds==60:
+                    self.assertEqual(next(ledger.rows("live"))["origins"],[f"{n:064x}" for n in (0,60)])
+                if seconds>=172800:
+                    self.assertFalse(ledger.sql.execute("SELECT 1 FROM job_origins WHERE origin=?",(bytes(32),)).fetchone())
                 ledger.save()
                 checkpoint.verify(ledger.sql)
                 return [(r["date"],r["serial"],r["fields"]["title"],r["first_scraped_at"])
@@ -354,6 +366,7 @@ class SearchPOST(unittest.TestCase):
             faults=RecordFaults("live")
             project_response(file,self.cfg,batch,faults)
             self.assertEqual(len(batch),1)
+            self.assertEqual(faults.origins,[(url_id(urls[0]),)])
             marks=checks(urls,100,faults.search_groups)
             self.assertEqual([marks[url_id(u)]["state"] for u in urls],["working","filtered","empty"])
 
