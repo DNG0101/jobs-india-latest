@@ -10,7 +10,7 @@
     "enabled": true,
     "interval_minutes": 360,
     "eligibility_minutes": 30,
-    "maximum_automatic_per_day": 4,
+    "maximum_automatic_per_day": 1,
     "discovered_from": null,
     "last_job_days": null,
     "run_on_initial_setup": true,
