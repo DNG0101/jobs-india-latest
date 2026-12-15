@@ -172,8 +172,11 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
         hashes[name]=sha(blob)
         files["data/"+name+".json"]=blob
     files["data/dates.json"]=encoded(dict(schema_version=1,snapshot=version,dates=dates,counts=dict(counts),hashes=hashes))
-    for name,value in dict(aliases,**{"records.json":compat,"date-window.json":{"discovered_on":public["discovery_days"]}}).items():
-        files[name]=encoded(value)
+    files["jobs.json"]=encoded(aliases["jobs.json"])
+    files["direct-jobs.json"]=(files["jobs.json"] if aliases["direct-jobs.json"] is aliases["jobs.json"]
+                               else encoded(aliases["direct-jobs.json"]))
+    files["records.json"]=encoded(compat)
+    files["date-window.json"]=encoded({"discovered_on":public["discovery_days"]})
     for day in dates:
         partition=json.loads(files["data/"+day+".json"])
         if len(partition["records"])!=counts[day] or any(row["date"]!=day for row in partition["records"]):

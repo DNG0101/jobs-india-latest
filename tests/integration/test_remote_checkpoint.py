@@ -38,7 +38,10 @@ class RemoteCheckpoint(unittest.TestCase):
             git("-C",".runtime-state","-c","user.name=test","-c","user.email=test@example.org","commit","-m","seed")
             git("-C",".runtime-state","push","-u","origin","scraper-state")
             git("clone","remote.git","stale")
-            checkpoint.checkpoint()
+            from unittest.mock import patch
+            with patch("src.checkpoint.shutil.copyfile", wraps=shutil.copyfile) as copies:
+                checkpoint.checkpoint()
+                copies.assert_not_called()
             write_json("data/scheduler.json",dict(state,pending_publication=False,processed=1))
             checkpoint.checkpoint()
             shutil.rmtree("data")

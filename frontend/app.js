@@ -9,6 +9,7 @@ async function github(path, token, body){
   const timer=setTimeout(()=>controller.abort(),15000);
   try{
     const headers={Accept:'application/vnd.github+json'};
+    if(!path.startsWith('/') || path.startsWith('//') || path.includes('\\'))throw Error('Invalid GitHub path');
     if(token)headers.Authorization='Bearer '+token;
     if(path===workflow)headers['X-GitHub-Api-Version']='2026-03-10';
     if(body)headers['Content-Type']='application/json';
@@ -52,8 +53,38 @@ async function restore(){
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(saved.iv)},key,new Uint8Array(saved.data));
   return new TextDecoder().decode(bytes);
 }
+// Only public date partitions. The current network manifest is always authoritative.
+const cacheName='jobs-india-latest.public-dates.v1';
+function dateCache(version,parts){
+  return new Promise(resolve=>{
+    let stopped=false;
+    const finish=value=>{stopped=true;clearTimeout(timer);resolve(value);};
+    const timer=setTimeout(()=>finish(null),parts?1500:250);
+    try{
+      const open=indexedDB.open(cacheName,1);
+      open.onupgradeneeded=()=>open.result.createObjectStore('dates');
+      open.onerror=open.onblocked=()=>finish(null);
+      open.onsuccess=()=>{
+        const db=open.result;
+        try{
+          if(stopped || signingOut)return finish(null);
+          const tx=db.transaction('dates',parts?'readwrite':'readonly');
+          const store=tx.objectStore('dates');
+          let request;
+          if(parts){
+            store.clear();
+            store.put(parts,version);
+          }else request=store.get(version);
+          tx.oncomplete=()=>finish(request?.result);
+          tx.onabort=()=>finish(null);
+        }catch{finish(null);}
+        finally{db.close();}
+      };
+    }catch{finish(null);}
+  });
+}
 function forget(){
-  try{localStorage.removeItem(vaultName);indexedDB.deleteDatabase(vaultName);}
+  try{localStorage.removeItem(vaultName);indexedDB.deleteDatabase(vaultName);indexedDB.deleteDatabase(cacheName);}
   catch{el('loginStatus').textContent='Clear site data to remove the saved session.';}
 }
 function lock(message){
@@ -290,7 +321,7 @@ function setupSearchEditor(dayAt,digest,openHistory){
     el('urlList').querySelectorAll('.urlCheck').forEach(async (badge,i)=>{
       const url=current.urls[i],info=inspect(url);
       try{
-        const key=await digest(new TextEncoder().encode(url));
+        const key=badge.urlKey??=await digest(new TextEncoder().encode(url));
         if(rev!==revisionId)return;
         drawHistory(badge.parentElement.querySelector('.urlHistory'),key);
         const row=checks[key];
@@ -496,7 +527,7 @@ let expiryTimer, reconcileAt=0, nextExpiry=Infinity, serialIndex=[],isSelected=(
 let loadError='', rangeContext='', selectionRevision=0;
 
 async function read(name, query='', signal) {
-  const response=await fetch('./data/'+name+'.json'+query,{cache:'no-store',signal});
+  const response=await fetch('./data/'+name+'.json'+query,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal});
   if(!response.ok) throw Error('Unavailable '+name);
   return response.arrayBuffer();
 }
@@ -560,7 +591,13 @@ function serialFilter(rows,history){
     return [];
   }
   const wanted=new Set(parts.map(Number));
-  const matches=pinned?rows.filter(r=>pinned.has(r.serial_number)):rows.filter(r=>wanted.has(r.displaySerial));
+  // Sparse requests use direct offsets in the dense daily display sequence.
+  // Refresh a pinned selection by durable serial instead of shifting it.
+  let matches;
+  if(pinned)matches=rows.filter(r=>pinned.has(r.serial_number));
+  else if(wanted.size*8<rows.length)matches=[...wanted].filter(n=>n>=1 && n<=rows.length)
+    .sort((a,b)=>a-b).map(n=>rows[n-1]);
+  else matches=rows.filter(r=>wanted.has(r.displaySerial));
   if(pinned){
     const current=matches.map(r=>r.displaySerial).join(', ');
     if(current!==serials.value && document.activeElement!==serials)serials.value=current;
@@ -603,13 +640,17 @@ async function loadSnapshot(signal) {
   // its exact bytes with the new envelope pass the new manifest's SHA-256.
   const cache=new Map(),prefix='{"schema_version":1,"snapshot":"';
   let remaining=8*1024*1024;
+  // Read in parallel with small metadata files. Never trust stored hashes.
+  const restored=model?null:dateCache(index.snapshot);
+  let disk;
+  const snapshotBytes=encoder.encode(index.snapshot);
   async function part(name){
     const expected=index.hashes?.[name];
     if(!/^[a-f0-9]{64}$/.test(expected))throw Error('Bad manifest');
     const prior=model?.cache.get(name);
     if(prior){
       const candidate=prior.bytes.slice(0);
-      new Uint8Array(candidate).set(encoder.encode(index.snapshot),prefix.length);
+      new Uint8Array(candidate).set(snapshotBytes,prefix.length);
       if(await digest(candidate)===expected){
         const data={...prior.data,snapshot:index.snapshot};
         if(candidate.byteLength<=remaining){
@@ -619,8 +660,11 @@ async function loadSnapshot(signal) {
         return data;
       }
     }
-    const bytes=await read(name,'?v='+index.snapshot,signal);
-    if(await digest(bytes)!==expected)throw Error('Mismatched public file');
+    let bytes=disk?.[name];
+    if(!(bytes instanceof ArrayBuffer) || bytes.byteLength>8*1024*1024 || await digest(bytes)!==expected){
+      bytes=await read(name,'?v='+index.snapshot,signal);
+      if(await digest(bytes)!==expected)throw Error('Mismatched public file');
+    }
     const data=await decodePart(bytes,signal);
     if(data.schema_version!==1 || data.snapshot!==index.snapshot)throw Error('Mixed publication');
     if(bytes.byteLength<=remaining && new TextDecoder().decode(bytes.slice(0,prefix.length+64))===prefix+index.snapshot){
@@ -633,6 +677,7 @@ async function loadSnapshot(signal) {
   const days=cfg.last_job_days??null;
   if((days!==null && (!Number.isInteger(days)||days<1||days>30)) || index.dates.length>(days??3))
     throw Error('Invalid retention window');
+  disk=await restored;
   const pages=[];
   for(let i=0;i<index.dates.length;i+=4)
     pages.push(...await Promise.all(index.dates.slice(i,i+4).map(part)));
@@ -656,14 +701,19 @@ async function loadSnapshot(signal) {
       records.set(page.date,page.records);
       return;
     }
-    let lastSerial=0;
+    let lastSerial=0,previousTime,previousDay;
+    const midnight=Date.parse(page.date+'T00:00:00+05:30');
     for(const row of page.records){
       const key=row.serial_number;
       row.deadline=Date.parse(row.expires_at);
       const first=Date.parse(row.first_scraped_at);
+      if(first!==previousTime){
+        previousTime=first;
+        previousDay=Number.isFinite(first)?dayAt(first):null;
+      }
       if(row.date!==page.date || !Object.hasOwn(cfg.datasets,row.dataset) ||
-         !Number.isFinite(first) || dayAt(first)!==page.date ||
-         row.deadline!==(days===null ? first+48*3600000 : Date.parse(page.date+'T00:00:00+05:30')+days*86400000) ||
+         previousDay!==page.date ||
+         row.deadline!==(days===null ? first+48*3600000 : midnight+days*86400000) ||
          !Number.isSafeInteger(row.serial_number) || row.serial_number<1 || key<=lastSerial ||
          (row.origins!==undefined && (!Array.isArray(row.origins) || new Set(row.origins).size!==row.origins.length ||
            row.origins.some(k=>typeof k!=='string'||!/^[a-f0-9]{64}$/.test(k)))) ||
@@ -674,6 +724,11 @@ async function loadSnapshot(signal) {
     if(index.counts && index.counts[page.date]!==page.records.length)throw Error('Invalid count');
     records.set(page.date,page.records);
   });
+  if(!signal.aborted && !signingOut){
+    const parts=Object.fromEntries(index.dates.filter(d=>cache.has(d)).map(d=>[d,cache.get(d).bytes]));
+    if(!disk || Object.keys(parts).length!==Object.keys(disk).length ||
+       Object.keys(parts).some(d=>parts[d]!==disk[d]))void dateCache(index.snapshot,parts);
+  }
   return {version:index.snapshot,cfg,status,records,cache};
 }
 function notice(){
@@ -709,7 +764,7 @@ async function refresh(){
       signature='';
     }
     loadError='';
-  } catch{ if(!loadError)console.warn('PUBLISH_INVALID: verified dashboard refresh failed; retrying.');loadError='PUBLISH_INVALID'; }
+  } catch{ controller.abort();if(!loadError)console.warn('PUBLISH_INVALID: verified dashboard refresh failed; retrying.');loadError='PUBLISH_INVALID'; }
   finally {
     clearTimeout(timeout);controller.abort();busy=false;
     refreshAt=Date.now()+(loadError || !model?5:model.cfg.display.auto_refresh_seconds)*1000;
@@ -830,17 +885,22 @@ el('applyFilter').onclick=()=>{
   el(filterColumn)?.focus({preventScroll:true});
 };
 el('clearFilters').onclick=()=>{clearSerials();filters.clear();sortOrder='';render(true);};
+let numberedCache;
 function filterRows(rows,columns){
   available=rows;
   for(const key of filters.keys())if(!columns.includes(key))filters.delete(key);
   if(!columns.includes('discovered_on') && sortOrder.startsWith('date'))sortOrder='';
   el('filters').hidden=!filters.size && !sortOrder;
+  const key=JSON.stringify([...filters].map(([k,values])=>[k,[...values]]));
+  if(numberedCache?.rows===rows && numberedCache.key===key)return numberedCache.list;
   const result=filters.size?rows.filter(row=>{
     for(const [key,values] of filters)if(!values.has(fieldValue(row,key)))return false;
     return true;
   }):rows;
   el('matching').textContent=filters.size?result.length+' of '+rows.length+' shown':'';
-  return result;
+  const list=result.map((row,i)=>({...row,displaySerial:i+1}));
+  numberedCache={rows,key,list};
+  return list;
 }
 function orderRows(list,order){
   if(order==='serial_ascending')return list;
@@ -939,6 +999,33 @@ function mountRows(body,records,makeRow,threshold,reset){
   viewport.onscroll=virtual?draw:null;
   draw();
 }
+let viewCache;
+function activeView(now,cfg){
+  if(viewCache?.model===model && viewCache.dataset===dataset && viewCache.today===today && now<viewCache.until)
+    return viewCache;
+  let until=Infinity, outsideWindow=0,feedCount=0,lastSaved=0;
+  const byDay=new Map([[today,[]]]);
+  for(const [d,records] of model.records){
+    const active=[];
+    for(const r of records){
+      if(r.deadline<=now)continue;
+      if(cfg.public_feed && dataset==='saved' && r.dataset==='live' && d<=today){
+        feedCount++;
+        until=Math.min(until,r.deadline);
+      }
+      if(r.dataset!==dataset)continue;
+      until=Math.min(until,r.deadline);
+      if(eligible(r,now)){
+        active.push(r);
+        if(dataset==='saved')lastSaved=Math.max(lastSaved,Date.parse(r.first_scraped_at));
+      }
+      else if(d<=today)outsideWindow++;
+    }
+    if(active.length)byDay.set(d,active);
+  }
+  viewCache={model,dataset,today,byDay,until,outsideWindow,feedCount,lastSaved};
+  return viewCache;
+}
 function render(reset=false){
   const now=Date.now(),clockDay=dayAt(now);
   if(clockDay!==today){today=clockDay;day=today;clearSerials();reset=true;}
@@ -951,23 +1038,8 @@ function render(reset=false){
   nextExpiry=Infinity;
   const {cfg,status}=model,display=cfg.display;
   const meta=cfg.datasets[dataset];
-  const byDay=new Map([[today,[]]]);
-  let outsideWindow=0,feedCount=0;
-  for(const [d,records] of model.records){
-    const active=[];
-    for(const r of records){
-      if(r.deadline<=now)continue;
-      if(cfg.public_feed && dataset==='saved' && r.dataset==='live' && d<=today){
-        feedCount++;
-        nextExpiry=Math.min(nextExpiry,r.deadline);
-      }
-      if(r.dataset!==dataset)continue;
-      nextExpiry=Math.min(nextExpiry,r.deadline);
-      if(eligible(r,now))active.push(r);
-      else if(d<=today)outsideWindow++;
-    }
-    if(active.length)byDay.set(d,active);
-  }
+  const {byDay,until,outsideWindow,feedCount,lastSaved}=activeView(now,cfg);
+  nextExpiry=until;
   const history=indexOrigins(now);
   nextExpiry=Math.min(nextExpiry,historyCache.until);
   updateChecks(status.search_checks??{},history);
@@ -985,7 +1057,7 @@ function render(reset=false){
     el('scroll').scrollLeft=0;
   }
   // Number only visible jobs before sorting. Never modify the verified snapshot.
-  const numbered=filterRows(byDay.get(day),meta.columns).map((row,i)=>({...row,displaySerial:i+1}));
+  const numbered=filterRows(byDay.get(day),meta.columns);
   const list=serialFilter(numbered,history);
   const lo=list[0]?.displaySerial,hi=list.at(-1)?.displaySerial;
   const key=JSON.stringify([model.version,dataset,today,day,list.length,outsideWindow,feedCount,days.map(d=>[d,byDay.get(d).length]),lo,hi]);
@@ -1016,16 +1088,22 @@ function render(reset=false){
   el('lastUpdate').parentElement.hidden=!display.show_last_successful_update;
   el('updateLabel').textContent=dataset==='saved'?'Latest direct listing collected · IST':'Last successful API scrape · IST';
   let last=dataset==='live' && status.last_successful_scrape ? Date.parse(status.last_successful_scrape) : 0;
-  if(dataset==='saved')for(const rows of byDay.values())for(const r of rows)last=Math.max(last,Date.parse(r.first_scraped_at));
+  if(dataset==='saved')last=lastSaved;
   el('lastUpdate').textContent=last?timeFmt.format(last):'—';
   el('pub').textContent=['Published',!status.scraping_enabled?'Scraping paused':'',display.show_partial_update_status&&status.partial?'Partial source update':''].filter(Boolean).join(' · ');
-  el('days').replaceChildren(...days.map(d=>{
+  const navKey=JSON.stringify([day,display.show_date_wise_count,days.map(d=>[d,byDay.get(d).length])]);
+  if(el('days').navKey!==navKey)el('days').replaceChildren(...days.map(d=>{
     const b=document.createElement('button');b.type='button';b.dataset.date=d;
     b.textContent=shortFmt.format(Date.parse(d+'T12:00:00Z'))+(display.show_date_wise_count?' ('+byDay.get(d).length+')':'');
     if(d===day)b.setAttribute('aria-current','date');
     b.onclick=()=>{clearSerials();day=d;render(true);};return b;
   }));
-  el('head').replaceChildren(tableHead(meta,display));
+  const headerKey=JSON.stringify([model.version,dataset,sortOrder,numberedCache.key]);
+  if(el('head').headerKey!==headerKey){
+    el('head').replaceChildren(tableHead(meta,display));
+    el('head').headerKey=headerKey;
+  }
+  el('days').navKey=navKey;
   function recordRow(r){
     const tr=document.createElement('tr');tr.dataset.serial=r.displaySerial;
     if(display.show_serial_number)cell(tr,'td',r.displaySerial);

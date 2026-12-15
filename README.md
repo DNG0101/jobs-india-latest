@@ -155,3 +155,11 @@ The **main** branch holds code and configuration. **scraper-state** holds the SQ
 The workflows use standard public Linux runners, short-lived artifacts and repository storage. Operating caps include 16 MiB for the ledger, 8 MiB for the site archive, 96 MiB for outstanding artifacts and 512 MiB for repository size. The registry and Git history grow. Check resource-limit errors before rerunning. Account-wide usage and GitHub service limits still apply. [Repository budgets](docs/configuration.md) · [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) · [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
 [Architecture](docs/architecture.md) · [Identity and retention](docs/identity-retention.md) · [Security](docs/security.md) · [Test coverage](docs/requirements-traceability.md) · [Release evidence and limitations](docs/verification.md)
+
+### Performance and output checks
+
+**Actions → Test JSON platform** measures synthetic ingestion, replay and expiry without contacting Remotive. The 5,000-job replay benchmark prints the first insertion time, the median of five replays and a combined SHA-256 digest of the eight public JSON files. Compare the digest on the same fixture before comparing timings. Runner speed varies.
+
+After GitHub verifies the owner, the browser checks the latest date index and public settings. It keeps up to 8 MiB of verified public date files in a separate IndexedDB cache. Each restored file must match the current manifest hash. Missing or damaged files are fetched again. Storage failure falls back to ordinary downloads. Sign out clears the cache. The page still needs a connection to authenticate and verify the latest manifest on a fresh visit. An open page retains its last verified snapshot during a temporary outage and filters out expired jobs.
+
+Date counts and URL history cover all retained dates, so the page still verifies all date files before switching snapshots. Filtering and sorting reuse the current date's numbered rows. The cache is invalidated on data, dataset, date, filter or expiry changes. The SQLite replay shortcut applies only to byte-identical visible records with matching identity aliases. Changed, hidden and incomplete records follow the normal reconciliation path.

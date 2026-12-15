@@ -280,9 +280,22 @@ class Ledger:
         if uid is None:
             self.conflicts+=1
             return "conflicts"
+        # A byte-identical visible replay can skip redundant updates only
+        # when every required alias already belongs to the same active row.
+        payload=None
+        key=listing_key(fields,columns) if columns and fields.get("url") else None
+        if not new and key and keys[1] and keys[2]:
+            payload=json.dumps(fields,ensure_ascii=False,separators=(",",":"))
+            if self.sql.execute("""SELECT 1 FROM active a
+                    WHERE uid=? AND dataset=? AND visible=1 AND expires_at>? AND fields=?
+                    AND EXISTS(SELECT 1 FROM aliases WHERE uid=a.uid AND kind='url' AND hash=?)
+                    AND EXISTS(SELECT 1 FROM aliases WHERE uid=a.uid AND kind='fp' AND hash=?)
+                    AND EXISTS(SELECT 1 FROM aliases WHERE uid=a.uid AND kind='listing' AND hash=?)""",
+                    (uid,name,now,payload,packed(keys[1]),packed(keys[2]),packed(key))).fetchone():
+                seen.add(uid)
+                return "duplicates"
         # Search indexes can assign a second ID to exactly the same public job.
         # Suppress that copy before allocating a serial, without merging source IDs.
-        key=listing_key(fields,columns) if columns and fields.get("url") else None
         matches=self.hits("listing",key)
         if matches and matches[0][0]!=uid and (new or not self.sql.execute(
                 "SELECT 1 FROM active WHERE uid=?",(uid,)).fetchone()):
@@ -300,7 +313,8 @@ class Ledger:
         if uid in seen:
             seen.add(uid)  # RecordSeen also tracks the current hit for URL attribution.
             return "duplicates"
-        payload=json.dumps(fields,ensure_ascii=False,separators=(",",":"))
+        if payload is None:
+            payload=json.dumps(fields,ensure_ascii=False,separators=(",",":"))
         # Cleanup removes expired payloads before the request. A hidden row
         # still owns its original lifetime. Never renew it or replay saved files.
         returning=(not new and allow_return and name=="live" and

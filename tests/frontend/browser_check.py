@@ -137,7 +137,7 @@ with tempfile.TemporaryDirectory() as temp:
     const extra='https://remotive.com/remote-jobs?location=India&experience=entry-level%2Cintern&industry=Cybersecurity', edited='https://remotive.com/remote/jobs/software-development/software-engineer-1-6855025';
     let urls=[original],writes=0,rev=1,jobPolls=0;
     let scraping={enabled:true,interval_minutes:180,eligibility_minutes:30,maximum_automatic_per_day:4};
-    let indexRequests=0,unchangedDownloads=0;
+    let indexRequests=0,unchangedDownloads=0,repairDownloads=0;
     window.fetch=async(url,args)=>{
       if(typeof url==='string' && url.startsWith('https://api.github.com/')){
         const owner=args.headers.Authorization==='Bearer '+account;
@@ -174,6 +174,7 @@ with tempfile.TemporaryDirectory() as temp:
       if(typeof url==='string' && url.startsWith('./data/')){
         dataReads++;
         if(url.includes('2026-12-01.json'))unchangedDownloads++;
+        if(url.includes('2026-12-02.json'))repairDownloads++;
         if(args?.headers?.Authorization)badRequest=true;
         if(stage==='offline') throw Error('offline');
         if(stage==='slow' && url.includes('dates.json')){
@@ -212,6 +213,10 @@ with tempfile.TemporaryDirectory() as temp:
         check(vault && !vault.includes(account) && !get('pat').value,'encrypted local storage');
         const waitFor=async predicate=>{for(let i=0;i<100 && !predicate();i++)await pause(50);check(predicate(),'URL update timed out '+get('urlStatus').textContent)};
         const serialInput=value=>{get('serials').value=value;get('serials').oninput();};
+        const todayButton=get('days').firstChild;
+        serialInput('1500,1');
+        check(get('days').firstChild===todayButton && get('rows').lastChild.dataset.serial==='1500',
+              'sparse lookup keeps navigation and reaches virtualized rows');
         serialInput('1, 8,9,8');
         check([...get('rows').rows].map(r=>r.dataset.serial).join(',')==='1,8,9' &&
               get('selection').textContent==='3 selected','specific daily serials');
@@ -322,7 +327,27 @@ with tempfile.TemporaryDirectory() as temp:
       check(get('rows').textContent.includes('<strong>టీమ్</strong>') && !get('rows').querySelector('strong'),'markup stays text');
       check(get('rows').querySelector('a').textContent==='https://example.org/s','selected date link');checkLinks();
       check(get('total').textContent==='1' && get('rows').textContent.includes('Saved'),'yesterday');
-      if(!sessionStorage.reloaded){sessionStorage.reloaded='yes';location.reload();}
+      if(!sessionStorage.reloaded){
+        // Damage one cached date. Reload must fetch only that date again.
+        await new Promise((resolve,reject)=>{
+          const request=indexedDB.open('jobs-india-latest.public-dates.v1',1);
+          request.onerror=()=>reject(Error('cache not available'));
+          request.onsuccess=()=>{
+            const db=request.result,tx=db.transaction('dates','readwrite');
+            const cursor=tx.objectStore('dates').openCursor();
+            cursor.onsuccess=()=>{
+              const current=cursor.result;
+              if(!current)return reject(Error('missing verified dates'));
+              const data=current.value;
+              data['2026-12-02']=new Uint8Array([0]).buffer;
+              current.update(data);
+            };
+            tx.oncomplete=()=>{db.close();resolve();};
+            tx.onabort=()=>reject(Error('cache write aborted'));
+          };
+        });
+        sessionStorage.reloaded='yes';location.reload();
+      }
       else{
         get('source').value='live';get('source').onchange();
         counts({'2026-12-03':2,'2026-12-02':1,'2026-12-01':1},2,'1–2');
@@ -379,10 +404,11 @@ with tempfile.TemporaryDirectory() as temp:
         get('whatsapp').click();
         check(!get('phoneDialog').open && drafts.length===2 && drafts[1].pathname==='/12025550123'
           && drafts[1].searchParams.get('text')===copied,'reuse changed number with latest range');
+        check(repairDownloads===1 && unchangedDownloads===0,'repair corrupted date and reuse verified date after reload');
         stage='mixed';now+=6500;await pause(1700);
         check(get('title').textContent!=='New snapshot' && !get('alert').hidden,'mixed snapshot rejected');
         stage='new';now+=6500;await pause(1700);
-        check(unchangedDownloads===1,'unchanged date reused after mixed and valid updates');
+        check(unchangedDownloads===0,'unchanged date reused after mixed and valid updates');
         check(get('title').textContent==='New snapshot' && get('alert').hidden,'snapshot recovered');
         counts({'2026-12-03':3,'2026-12-02':1,'2026-12-01':1},3,'1–3');
         get('source').value='saved';get('source').onchange();

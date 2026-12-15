@@ -64,3 +64,7 @@ if __name__ == "__main__":
                 assert db.execute("SELECT count(*) FROM identities").fetchone()[0]==25000
                 print("Expired 25000 active rows in",round(time.perf_counter()-started,3),
                       "seconds. Peak RSS",resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,"KiB")
+
+    # Same synthetic input, ordered public JSON hashes and median replay time.
+    from replay_benchmark import benchmark
+    benchmark()

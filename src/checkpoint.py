@@ -82,6 +82,8 @@ def verify(db):
         ("identity has no lookup key", "SELECT 1 FROM identities i WHERE strong IS NULL AND NOT EXISTS (SELECT 1 FROM aliases a WHERE a.uid=i.uid)"),
         ("invalid strong identity hash", "SELECT 1 FROM identities WHERE strong IS NOT NULL AND "+invalid("strong")),
     ]
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_origins'").fetchone():
+        checks.append(("invalid origin hash","SELECT 1 FROM job_origins WHERE typeof(origin)!='blob' OR length(origin)!=32"))
     if version>=2:
         checks.extend([
             ("missing or changed historical counter", "SELECT date,last FROM serial_guard EXCEPT SELECT date,last FROM counters"),
@@ -140,7 +142,9 @@ def checkpoint():
     if not unchanged:
         backup_ledger(source,destination)
     for name in FILES[1:]:
-        shutil.copyfile(source / name, destination / name)
+        target=destination/name
+        if not target.exists() or not filecmp.cmp(source/name,target,shallow=False):
+            shutil.copyfile(source/name,target)
     confirm_checkpoint()
 
 
