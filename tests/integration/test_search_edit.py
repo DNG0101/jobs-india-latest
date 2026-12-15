@@ -116,8 +116,22 @@ class SearchEdit(unittest.TestCase):
 
     def test_optional_language_still_validates_provided_parameters(self):
         base="https://remotive.com/remote-jobs?"
-        for query in ("industry=Cybersecurity","location=India&lang=","location=India&lang=en&lang=fr"):
+        for query in ("location=India&lang=","location=India&lang=en&lang=fr"):
             with self.subTest(query=query),self.assertRaises(ValueError):
                 self.edit("add",1,base+query)
         with self.assertRaises(ValueError):
-            self.edit("add",1,"https://remotive.com/remote/jobs/software-development/software-engineer-1-6855025")
+            self.edit("add",1,"https://remotive.com/remote/jobs/software-development/software-engineer-no-id")
+
+    def test_public_link_variants(self):
+        from src.remotive import search_entry
+        for query in ("","?industry=Cybersecurity","?q=data+engineer","?location=India&skillsOperator=and","?category=Data"):
+            url="https://www.remotive.com/remote-jobs/"+query
+            self.assertEqual(self.edit("add",1,url)["source"]["search_url"][-1],url)
+        job="https://remotive.com/remote/jobs/software-development/software-engineer-1-6855025"
+        self.cfg=self.edit("add",1,job)
+        self.assertEqual(search_entry(job)["params"]["query"],"software engineer 1")
+        with self.assertRaises(ValueError):
+            self.edit("add",2,"https://remotive.com/remote-jobs/another-name-6855025")
+        for bad in ("?session=a","?token=bad","?source=%00","?key=secret"):
+            with self.assertRaises(ValueError):
+                self.edit("add",2,job.replace("6855025","6855026")+bad)

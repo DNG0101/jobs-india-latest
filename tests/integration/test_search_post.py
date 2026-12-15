@@ -178,6 +178,8 @@ class SearchPOST(unittest.TestCase):
             self.assertEqual(run([a,b],["ABC","BD"]),merged)
             self.assertEqual(scheduler.load()["ingestion_progress"]["live"]["duplicates"],3)
             publish(frontend=frontend)
+            marks=json.loads(Path("dist/data/status.json").read_text())["search_checks"]
+            self.assertEqual(sorted((v["state"],v["hits"]) for v in marks.values()),[("working",2),("working",3)])
             self.assertEqual([r["title"] for r in json.loads(Path("dist/jobs.json").read_text())],[title for _,title in merged])
             self.assertEqual(sum(json.loads(Path("dist/data/dates.json").read_text())["counts"].values()),4)
             self.assertEqual(run([b,a]),merged)
@@ -334,3 +336,37 @@ class SearchPOST(unittest.TestCase):
                                    else [["skills:sql","skills:aws"]])
                     self.assertCountEqual(params["facetFilters"],expected)
         self.assertEqual(len(search_body(urls+urls[::-1])["requests"]),24)
+
+    def test_job_page_requires_exact_identity_in_shared_query(self):
+        from src.search_status import checks,url_id
+        from src.validation import RecordFaults
+        job="https://remotive.com/remote/jobs/software-development/software-engineer-1-"
+        urls=[job+str(i) for i in (6855025,6855026,6855027)]
+        self.source["search_url"]=urls
+        validate(self.cfg)
+        self.assertEqual(len(search_body(urls)["requests"]),1)
+        fields=dict(title="Engineer",company_name="Example",locations="India",skills="SQL",
+                    seniority="senior",job_type="full-time",url="https://example.org/a")
+        hit=dict(id=6855025,is_blurred=True,_formatted=fields,discovered_on="2026-12-12 07:00:00")
+        hits=[hit,dict(hit,id=6855026,is_blurred=False),dict(hit,id=6855027,remotive_com_url=job+"99999")]
+        with tempfile.TemporaryFile() as file,ReverseBatch() as batch:
+            file.write(json.dumps(dict(result=dict(results=[dict(hits=hits)]))).encode())
+            faults=RecordFaults("live")
+            project_response(file,self.cfg,batch,faults)
+            self.assertEqual(len(batch),1)
+            marks=checks(urls,100,faults.search_groups)
+            self.assertEqual([marks[url_id(u)]["state"] for u in urls],["working","filtered","empty"])
+
+    def test_missing_and_failed_group_status(self):
+        from src.search_status import checks,public_checks,url_id
+        a=self.source["search_url"]
+        b=a.replace("sql","aws")
+        group=dict(ok=True,hits=0,valid=0,invalid=0)
+        for groups,states in [([group],["unconfirmed"]*2),([group,dict(ok=False)],["empty","error"]),
+                              (None,["limited"]*2),([dict(group,hits=2,valid=1,invalid=1),group],["partial","empty"])]:
+            marks=checks([a,b],100,groups,"limited")
+            self.assertEqual([marks[url_id(u)]["state"] for u in [a,b]],states)
+            marks[url_id(a)]["debug"]="private"
+            safe=public_checks([a],dict(search_checks=marks))
+            self.assertEqual(list(safe),[url_id(a)])
+            self.assertNotIn("debug",safe[url_id(a)])

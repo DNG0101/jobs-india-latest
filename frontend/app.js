@@ -215,7 +215,7 @@ async function unlock(){
   else input.disabled=el('submitPat').disabled=false;
 }
 
-function setupSearchEditor(dayAt){
+function setupSearchEditor(dayAt,digest){
   const panel=el('urlPanel'), form=el('urlEditor'), field=el('urlInput'), status=el('urlStatus');
   const configPath='/repos/DNG0101/jobs-india-latest/contents/config.json?ref=main';
   const dispatch='/repos/DNG0101/jobs-india-latest/actions/workflows/search-urls.yml/dispatches';
@@ -235,21 +235,62 @@ function setupSearchEditor(dayAt){
   }
   function inspect(value){
     try{
-      if(!value.startsWith('https://remotive.com/remote-jobs?') || /[\s#\\]|%(?![\da-f]{2})/i.test(value))return false;
-      const url=new URL(value),q=url.searchParams;
-      decodeURIComponent(url.search);
-      if(!q.has('location') || url.search.slice(1).split('&').some(v=>!v))return false;
-      const lists=['skills','experience','employment-type','industry'];
+      if(!/^https:\/\/(?:www\.)?remotive\.com\//i.test(value) || /[\s#\\]|%(?![\da-f]{2})/i.test(value))return false;
+      const url=new URL(value),q=url.searchParams,path=value.slice(value.indexOf('/',8)).split('?')[0];
+      if(path!==url.pathname || /github_pat_|gh[pousr]_/i.test(decodeURIComponent(value)))return false;
+      const job=/^\/(?:remote\/jobs|remote-jobs)\/(?:[a-zA-Z0-9._%~-]+\/)*([a-zA-Z0-9._%~-]+?)-([1-9][0-9]{0,19})\/?$/.exec(path);
+      if(!job && !/^\/remote-jobs\/?$/.test(path))return false;
+      if(job && (!decodeURIComponent(job[1]).replaceAll('-',' ').trim() || /[\x00-\x1f]/.test(decodeURIComponent(job[1]))))return false;
+      if(url.search && url.search.slice(1).split('&').some(v=>!v))return false;
+      const inferred=[],parts=new Map([['skillsOperator','or']]);
       for(const [key,raw] of q){
-        if(q.getAll(key).length!==1 || !raw.trim() || /[\u0000-\u001f]/.test(raw))return false;
-        if(lists.includes(key)){
-          if(raw.split(',').some(v=>!v.trim()))return false;
+        if(!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(key) || /token|secret|passw|auth|cookie|session|signature|credential|api[-_]?key|^key$|^sig$/i.test(key))return false;
+        if(/^(utm_.*|gclid|fbclid|msclkid)$/i.test(key))continue;
+        if(q.getAll(key).length!==1 || !raw.trim() || /[\x00-\x1f]/.test(raw))return false;
+        if(job){
+          if(!['ref','source','via'].includes(key))return false;
+        }else if(['q','query','search'].includes(key)){
+          if(parts.has('query'))return false;
+          parts.set('query',raw.trim());
         }else if(key==='skillsOperator'){
-          if(!q.has('skills') || !['or','and'].includes(raw.toLowerCase()))return false;
-        }else if(!['location','lang'].includes(key))return false;
+          if(!['or','and'].includes(raw.toLowerCase()))return false;
+          parts.set(key,raw.toLowerCase());
+        }else{
+          const values=[...new Set(raw.split(',').map(v=>v.trim()))];
+          if(values.includes(''))return false;
+          if(!['skills','experience','employment-type','industry','location','lang'].includes(key))inferred.push(key);
+          parts.set(key,values);
+        }
       }
-      return true;
+      return {job:job?.[2],key:job?'job:'+job[2]:JSON.stringify([...parts].sort()),inferred};
     }catch{return false;}
+  }
+  let checks={},revisionId=0;
+  function refreshChecks(data=checks){
+    checks=data;
+    const rev=++revisionId;
+    if(!current)return;
+    const labels={working:'✓ Working',filtered:'○ Filtered',partial:'△ Partial',error:'✕ Invalid response',
+      failed:'✕ Batch failed',denied:'✕ Access denied',limited:'△ Rate limited',timeout:'✕ Timeout',
+      interrupted:'△ Interrupted',unconfirmed:'△ Unconfirmed'};
+    el('urlList').querySelectorAll('.urlCheck').forEach(async (badge,i)=>{
+      const url=current.urls[i],info=inspect(url);
+      try{
+        const key=await digest(new TextEncoder().encode(url));
+        if(rev!==revisionId)return;
+        const row=checks[key];
+        const label=row?.state==='empty'?(info.job?'○ No exact match':'○ No results'):labels[row?.state];
+        const parts=[info.job?'Job '+info.job:'Search',label||'○ Not checked'];
+        if(label){
+          if(Number.isInteger(row.hits))parts.push(row.valid+' of '+row.hits+' eligible');
+          if(row.invalid)parts.push(row.invalid+' invalid');
+          parts.push(new Date(row.at*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST');
+        }
+        if(info.inferred?.length)parts.push('Unverified filters: '+info.inferred.join(', '));
+        badge.textContent=parts.join(' · ');
+        badge.dataset.tone=!label?'pending':label.startsWith('✕')?'bad':row.state==='working'&&!info.inferred?.length?'ok':'warn';
+      }catch{if(rev===revisionId)badge.textContent='Status unavailable';}
+    });
   }
   async function readConfig(){
     const file=await github(configPath,null);
@@ -349,9 +390,13 @@ function setupSearchEditor(dayAt){
         };
         actions.append(button);
       }
-      item.append(link,actions);
+      const badge=document.createElement('span');
+      badge.className='urlCheck';
+      badge.textContent='Checking status…';
+      item.append(badge,link,actions);
       return item;
     }));
+    refreshChecks();
     form.hidden=false;
     select(null);
   }
@@ -368,8 +413,9 @@ function setupSearchEditor(dayAt){
     const expected=current.urls.slice();
     if(operation==='delete')expected.splice(index,1);
     else{
-      if(!inspect(url)){status.textContent='Use a Remotive /remote-jobs search with location. Optional filters include lang, skills, skillsOperator, experience, employment-type and industry. Use each parameter once.';return;}
-      if(expected.includes(url)){status.textContent='This URL is already in the list.';return;}
+      const info=inspect(url);
+      if(!info){status.textContent='Paste a public HTTPS Remotive search or job page ending in a numeric job ID. Remove private, repeated or blank parameters.';return;}
+      if(expected.includes(url) || expected.some((old,i)=>i!==index && inspect(old).key===info.key)){status.textContent='This URL is already in the list.';return;}
       expected[index]=url;
     }
     pending(true);
@@ -410,8 +456,9 @@ function setupSearchEditor(dayAt){
   el('cancelUrl').onclick=()=>select(null);
   form.onsubmit=event=>{
     event.preventDefault();
-    void save(editing===null?'add':'edit',editing??current.urls.length,field.value.trim());
+    void save(editing===null?'add':'edit',editing??current.urls.length,field.value.trim().split('#')[0]);
   };
+  return refreshChecks;
 }
 
 async function startDashboard(){
@@ -420,7 +467,7 @@ const fullFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateSty
 const shortFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});
 const timeFmt = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
 const dayAt = ms => dateFmt.format(ms);
-setupSearchEditor(dayAt);
+
 const text = v => v==null?'':Array.isArray(v)?v.map(text).join(', '):typeof v==='object'?JSON.stringify(v):String(v);
 const dayNumber = day => Date.parse(day+'T00:00:00Z')/86400000;
 let today=dayAt(Date.now()), day=today, model=null, dataset='saved', shown=[], signature='', busy=false, refreshAt=0;
@@ -436,6 +483,7 @@ const decode = bytes => JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(
 const encoder=new TextEncoder();
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
   b=>b.toString(16).padStart(2,'0')).join('');
+const updateChecks=setupSearchEditor(dayAt,digest);
 async function decodePart(bytes,signal){
   if(bytes.byteLength<256*1024 || typeof Worker==='undefined')return decode(bytes);
   let worker,timer,abort;
@@ -563,6 +611,7 @@ async function refresh(){
       if(!model)dataset=next.cfg.default_dataset;
       if(controller.signal.aborted || signingOut)return;
       model=next;
+      updateChecks(next.status.search_checks??{});
       reconcileAt=Date.now()+model.cfg.display.expiry_check_seconds*1000;
       el('source').replaceChildren(...Object.entries(model.cfg.datasets).map(([k,v])=>new Option(v.name,k)));
       if(model.cfg.live_discovery_filter)dataset='live';
@@ -913,7 +962,7 @@ function render(reset=false){
   feed.textContent='View Remotive public feed ('+feedCount+')';
   feed.onclick=()=>{el('source').value='live';el('source').onchange();};
   const link=safeUrl(cfg.browse_link);
-  const canBrowse=(cfg.public_feed || cfg.live_discovery_filter) && link?.origin==='https://remotive.com' && link.pathname==='/remote-jobs';
+  const canBrowse=(cfg.public_feed || cfg.live_discovery_filter) && link?.origin==='https://remotive.com' && (link.pathname==='/remote-jobs'||/^\/(?:remote\/jobs|remote-jobs)\/.+-\d+\/?$/.test(link.pathname));
   el('browse').hidden=!canBrowse || !!available.length;
   if(canBrowse)el('searchLink').href=link.href;
   else el('searchLink').removeAttribute('href');

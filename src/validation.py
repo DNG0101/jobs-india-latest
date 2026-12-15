@@ -118,6 +118,7 @@ class RecordFaults:
         self.dataset = dataset
         self.count = 0
         self.incomplete = False
+        self.search_groups = None
 
     def reject(self, ordinal, issue):
         self.count += 1

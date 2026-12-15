@@ -122,6 +122,7 @@ def process(ledger,live,check_saved):
         elif not saved and live:
             retry_at=0
             processing=False
+            search_failure='failed'
             try:
                 with ReverseBatch() as batch:
                     request=src.copy()
@@ -154,7 +155,12 @@ def process(ledger,live,check_saved):
                     s.update(partial=True,pending_publication=True)
                 retry_at=getattr(exc,"retry_at",0)
                 failed=True
-                report(classify(exc, PersistenceError if processing else SourceResponseError))
+                error=classify(exc, PersistenceError if processing else SourceResponseError)
+                search_failure={"SOURCE_AUTH":"denied","SOURCE_RATE":"limited","SOURCE_TIMEOUT":"timeout"}.get(error.code,"failed")
+                report(error)
+            if src["api_url"]==SEARCH_API:
+                from .search_status import checks
+                s["search_checks"]=checks(src["search_url"],now,faults.search_groups,search_failure)
             s.setdefault("invalid_records",{})[name]=faults.count
             scheduler.finish(c,s,not failed,int(time.time()),retry_at=retry_at,qualifying=not processing)
     ledger.expire(int(time.time()))

@@ -2,6 +2,7 @@
 from .errors import ExtractionError
 import re
 import json
+from urllib.parse import unquote
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -62,44 +63,113 @@ FACETS={
     "lang":"lang",
     "skills":"skills",
 }
-SEARCH_FILTERS={"skillsOperator",*FACETS}
+SEARCH_FILTERS={"skillsOperator","query","search","q",*FACETS}
+PRIVATE_PARAM=re.compile(r"token|secret|passw|auth|cookie|session|signature|credential|api[-_]?key|^key$|^sig$",re.I)
+TRACKING_PARAM=re.compile(r"utm_.*|gclid|fbclid|msclkid",re.I)
+KEYWORDS=("search","query","q")
+
 
 
 def search_urls(value):
     return list(dict.fromkeys(value if isinstance(value,list) else [value]))
 
 
-def search_body(value):
-    """Batch unique filters in browser URL order, without additional HTTP requests."""
-    requests = {}
-    for i, url in enumerate(search_urls(value)):
+def search_plan(value):
+    """One entry per distinct API query, retaining every originating URL."""
+    requests={}
+    for i,url in enumerate(search_urls(value)):
         try:
-            entry = search_entry(url)
+            entry=search_entry(url)
         except ValueError:
-            raise ExtractionError.issue(f"source.search_url[{i}] requires a valid Remotive search with location and supported filters") from None
-        requests.setdefault(json.dumps(entry),entry)
-    return dict(requests=list(requests.values()),paywallProfile="custom")
+            raise ExtractionError.issue(f"source.search_url[{i}] requires a public Remotive search or job page") from None
+        requests.setdefault(json.dumps(entry),(entry,[]))[1].append(url)
+    return list(requests.values())
+
+
+def search_body(value):
+    return dict(requests=[entry for entry,_ in search_plan(value)],paywallProfile="custom")
+
+
+JOB_PATH=re.compile(r"/(?:remote/jobs|remote-jobs)/(?:[a-zA-Z0-9._%~-]+/)*([a-zA-Z0-9._%~-]+?)-([1-9][0-9]{0,19})/?")
+
+
+def job_id(url):
+    if not isinstance(url,str):
+        return None
+    try:
+        parsed=urlsplit(url)
+    except ValueError:
+        return None
+    if parsed.netloc.lower() not in {"remotive.com","www.remotive.com"} or parsed.scheme!="https":
+        return None
+    match=JOB_PATH.fullmatch(parsed.path)
+    return match[2] if match else None
+
+
+def hit_job_id(hit):
+    if not isinstance(hit,dict):
+        return None
+    sources=[hit]
+    if isinstance(hit.get("_formatted"),dict):
+        sources.append(hit["_formatted"])
+    # A public page ID can differ from an internal search index ID.
+    for source in sources:
+        for key in ("remotive_com_url","remotive_url","url"):
+            identifier=job_id(source.get(key))
+            if identifier:
+                return identifier
+    for source in sources:
+        for key in ("remotive_id","id","objectID"):
+            value=source.get(key)
+            if type(value) in (int,str) and re.fullmatch(r"[1-9][0-9]{0,19}",str(value)):
+                return str(value)
+    return None
+
+
+def search_query(url):
+    from .validation import CREDENTIAL
+    if not isinstance(url,str) or re.search(r"[\s#\\]|%(?![0-9a-fA-F]{2})",url):
+        raise ExtractionError("Invalid search URL")
+    parsed=urlsplit(url)
+    if (parsed.scheme!="https" or parsed.netloc.lower() not in {"remotive.com","www.remotive.com"}
+            or (parsed.path not in {"/remote-jobs","/remote-jobs/"} and not job_id(url))):
+        raise ExtractionError("Expected a public Remotive search page")
+    path=unquote(parsed.path,errors="strict")
+    if CREDENTIAL.search(path.encode()) or any(ord(c)<32 for c in path) or set(path.split("/")) & {".",".."}:
+        raise ExtractionError("Invalid public path")
+    query=parse_qs(parsed.query,keep_blank_values=True,errors="strict",strict_parsing=True)
+    for key,values in list(query.items()):
+        if (not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}",key) or PRIVATE_PARAM.search(key)
+                or any(CREDENTIAL.search(v.encode()) for v in values)):
+            raise ExtractionError("Unsafe search parameter")
+        if TRACKING_PARAM.fullmatch(key):
+            del query[key]
+            continue
+        if (len(values)!=1 or not values[0].strip() or any(ord(c)<32 for c in values[0])):
+            raise ExtractionError("Repeated or empty search parameter")
+    if job_id(url):
+        if query.keys()-{"ref","source","via"}:
+            raise ExtractionError("Use the public job page without extra parameters")
+        slug=JOB_PATH.fullmatch(parsed.path)[1]
+        title=unquote(slug,errors="strict").replace("-"," ").strip()
+        if not title or any(ord(c)<32 for c in title) or CREDENTIAL.search(title.encode()):
+            raise ExtractionError("Invalid job title")
+        return {"query":[title]}
+    if sum(k in query for k in KEYWORDS)>1:
+        raise ExtractionError("Ambiguous search keywords")
+    return query
 
 
 def search_entry(url):
-    if (not isinstance(url,str) or not url.startswith("https://remotive.com/remote-jobs?")
-            or re.search(r"[\s#\\]|%(?![0-9a-fA-F]{2})",url)):
-        raise ExtractionError("Invalid search URL")
-    query=parse_qs(urlsplit(url).query,keep_blank_values=True,errors="strict",strict_parsing=True)
-    if query.keys()-SEARCH_FILTERS or "location" not in query:
-        raise ExtractionError("Missing location or unsupported search filters")
-    for values in query.values():
-        if len(values)!=1 or not values[0].strip() or any(ord(c)<32 for c in values[0]):
-            raise ExtractionError("Repeated or empty search parameter")
+    query=search_query(url)
     operator=query.get("skillsOperator",["or"])[0].lower()
-    if operator not in ("and","or") or ("skillsOperator" in query and "skills" not in query):
+    if operator not in ("and","or"):
         raise ExtractionError("Invalid skills operator")
     facets=[]
-    for param,facet in FACETS.items():
+    # New simple filters use their field name. Report these as inferred in the UI.
+    extra={key:key.replace("-","_") for key in sorted(query.keys()-SEARCH_FILTERS)}
+    for param,facet in {**FACETS,**extra}.items():
         if param not in query:
-            continue
-        if param in ("location","lang"):
-            facets.append([facet+":"+query[param][0].strip()])
             continue
         values=list(dict.fromkeys(item.strip() for item in query[param][0].split(",")))
         if not all(values):
@@ -109,6 +179,7 @@ def search_entry(url):
             facets.extend([tag] for tag in tags)
         else:
             facets.append(tags)
-    params = dict(facetFilters=facets, hitsPerPage=35, page=0, query="", tagFilters="",
+    keywords=next((query[k][0].strip() for k in KEYWORDS if k in query),"")
+    params = dict(facetFilters=facets, hitsPerPage=35, page=0, query=keywords, tagFilters="",
                   skillsOperator=operator, locationMode="open")
     return dict(indexName="remotive_unlimited", params=params)

@@ -69,6 +69,10 @@ def decide(c, s, mode, now, run):
     if (mode=="normal" and now<due) or not allow_request(s,url,now,manual=manual,maximum=maximum):
         return False
     s.update(last_attempt=now,next_eligible=max(now+span,provider_deadline(s,url,maximum=maximum)),last_run=run,outstanding_request=True)
+    if url==SEARCH_API:
+        from .search_status import checks
+        # An interrupted attempt must never inherit the last successful badges.
+        s["search_checks"]=checks(c["source"]["search_url"],now,failure="interrupted")
     if s["circuit"]=="open":
         s["circuit"]="half_open"
     return True
@@ -102,7 +106,7 @@ def input_digest(state):
     with Path("data/ledger.sqlite3").open("rb") as source:
         ledger=hashlib.file_digest(source,"sha256").digest()
     status={k:state.get(k) for k in ("partial","consecutive_failures","last_success",
-            "last_run","outstanding_request","ingestion_progress","pending_digest")}
+            "last_run","search_checks","outstanding_request","ingestion_progress","pending_digest")}
     return hashlib.sha256(head+ledger+json.dumps(status,sort_keys=True).encode()).hexdigest()
 
 

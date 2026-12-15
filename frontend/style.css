@@ -126,3 +126,8 @@ dialog.panel{overflow:auto}
 #discoveryHint{font-size:.9rem;color:#405d58}
 #discoveredFrom{max-width:100%;min-width:0}
 @media(forced-colors:active){#scheduleForm #discoverTime{appearance:auto}#discoverTime::before{display:none}}
+
+.urlCheck{display:block;width:fit-content;max-width:100%;padding:.35rem .6rem;margin-bottom:.5rem;border-radius:.5rem;background:#eef1f4;color:#394851;font-size:.86rem;font-weight:600;overflow-wrap:anywhere}
+.urlCheck[data-tone="ok"]{background:#dcf5e9;color:#08533d}
+.urlCheck[data-tone="warn"]{background:#fff1d5;color:#784400}
+.urlCheck[data-tone="bad"]{background:#ffe5e3;color:#89261c}

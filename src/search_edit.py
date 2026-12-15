@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 from .config import unique, validate
-from .remotive import SEARCH_API, search_entry
+from .remotive import SEARCH_API, search_entry, job_id
 
 
 def change(raw, revision, inputs):
@@ -36,7 +36,9 @@ def change(raw, revision, inputs):
     elif (action == "add" and index == len(urls)) or (action == "edit" and index < len(urls)):
         url = inputs["url"].strip()
         entry = search_entry(url)
-        if any(search_entry(old) == entry for i,old in enumerate(urls) if i != index):
+        identifier=job_id(url)
+        if any(job_id(old)==identifier and (identifier or search_entry(old)==entry)
+               for i,old in enumerate(urls) if i!=index):
             raise ValueError("This search already exists.")
         urls[index:index+1] = [url]
     else:

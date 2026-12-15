@@ -6,7 +6,7 @@ import hashlib
 import json
 
 from .json_input import parts, visit_records
-from .remotive import SEARCH_API, collect, search_settings, search_body
+from .remotive import SEARCH_API, collect, search_settings, search_plan, job_id, hit_job_id
 from .saved_jobs import direct_job
 
 
@@ -132,7 +132,26 @@ def project_response(file, c, batch, faults=None):
 
     start=time.perf_counter()
     if c["source"]["api_url"]==SEARCH_API:
-        expected=len(search_body(c["source"]["search_url"])["requests"])
+        plan=search_plan(c["source"]["search_url"])
+        expected=len(plan)
+        targets=[{job_id(url) for url in urls} for _,urls in plan]
+        individual={}
+        def search_hit(member,raw):
+            nonlocal ordinal
+            ids=targets[len(stats)]
+            if ids=={None}:
+                return visit(member,raw)
+            identifier=hit_job_id(raw)
+            if identifier not in ids and None not in ids:
+                ordinal+=1
+                return
+            before=(len(batch),faults.count)
+            visit(member,raw)
+            if identifier and identifier in ids:
+                count=individual.setdefault(identifier,dict(hits=0,valid=0,invalid=0))
+                count["hits"]+=1
+                count["valid"]+=len(batch)-before[0]
+                count["invalid"]+=faults.count-before[1]
         stats=[]
         previous=(0,len(batch),faults.count)
 
@@ -142,11 +161,18 @@ def project_response(file, c, batch, faults=None):
             hits,valid,invalid=(x-y for x,y in zip(current,previous))
             previous=current
             stats.append(dict(ok=ok,hits=hits,valid=valid,invalid=invalid,filtered=hits-valid-invalid))
+            if individual:
+                stats[-1]["individual"]=individual.copy()
+                individual.clear()
 
-        groups=visit_records(file,e,c["safety"]["maximum_json_depth"],visit,
+        groups=visit_records(file,e,c["safety"]["maximum_json_depth"],search_hit,
                              group_done=group_done,expected=expected)
         print(f"Search result groups received {groups} of {expected}")
-        emit(search_groups=stats,search_expected=expected,incomplete=groups!=expected)
+        faults.search_groups=stats
+        emit(search_groups=[{k:v for k,v in g.items() if k!="individual"} for g in stats],search_expected=expected,incomplete=groups!=expected)
+        if len(stats)!=expected and any(ids!={None} for ids in targets):
+            # A missing slot could route an unrelated title match to a general search.
+            raise ExtractionError.issue("Incomplete job page batch. Cannot verify result positions")
         if not groups:
             raise ExtractionError.issue("No usable search result groups")
         if groups<expected:

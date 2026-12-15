@@ -77,6 +77,16 @@ with tempfile.TemporaryDirectory() as temp:
             config=cfg,runtime={"consecutive_failures":0})
     # A correctly hashed but unusable empty snapshot must not replace the working dashboard.
     from hashlib import sha256
+    from src.search_status import url_id
+    data=root/"next"/"data"
+    status=json.loads((data/"status.json").read_text())
+    key=url_id("https://remotive.com/remote-jobs?location=India&lang=en&skills=sql")
+    status["search_checks"]={key:dict(state="working",at=1796200000,hits=35,valid=30,invalid=0)}
+    raw=json.dumps(status).encode()
+    (data/"status.json").write_bytes(raw)
+    index=json.loads((data/"dates.json").read_text())
+    index["hashes"]["status"]=sha256(raw).hexdigest()
+    (data/"dates.json").write_text(json.dumps(index))
     broken=root/"broken"/"data"
     broken.mkdir(parents=True)
     index=dict(schema_version=1,snapshot="a"*64,counts={},dates=[],hashes={})
@@ -115,7 +125,7 @@ with tempfile.TemporaryDirectory() as temp:
     const account='test-owner-credential';
     let apiChecks=0,dataReads=0,dispatches=0,badRequest=false;
     const original='https://remotive.com/remote-jobs?location=India&lang=en&skills=sql';
-    const extra='https://remotive.com/remote-jobs?location=India&experience=entry-level%2Cintern&industry=Cybersecurity', edited=INDUSTRY_LINK;
+    const extra='https://remotive.com/remote-jobs?location=India&experience=entry-level%2Cintern&industry=Cybersecurity', edited='https://remotive.com/remote/jobs/software-development/software-engineer-1-6855025';
     let urls=[original],writes=0,rev=1,jobPolls=0;
     let scraping={enabled:true,interval_minutes:180,eligibility_minutes:30,maximum_automatic_per_day:4};
     let indexRequests=0,unchangedDownloads=0;
@@ -198,9 +208,10 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('urlList').querySelector('a').textContent===original,'read main URLs');checkLinks();
         const submit=value=>{get('urlInput').value=value;get('saveUrl').click()};
         submit(extra+'&lang=');check(!writes && !get('saveUrl').disabled,'reject explicit blank language');
-        submit('https://remotive.com/remote/jobs/software-development/software-engineer-1-6855025');
-        check(!writes && !get('saveUrl').disabled,'reject individual job page');
-        submit(extra+'&unknown=bad');check(!writes && !get('saveUrl').disabled,'reject unsupported filter');
+        await waitFor(()=>get('urlList').querySelector('.urlCheck').textContent.includes('30 of 35 eligible'));
+        submit('https://example.org/remote-jobs?location=India');
+        check(!writes && !get('saveUrl').disabled,'reject unrelated domain');
+        submit(extra+'&token=bad');check(!writes && !get('saveUrl').disabled,'reject credentials');
         submit(original);check(!writes && get('urlStatus').textContent.includes('already'),'duplicate URL blocked');
         submit(extra);await waitFor(()=>!get('saveUrl').disabled);
         check(urls.length===2 && urls[1]===extra,'add URL');
@@ -208,6 +219,7 @@ with tempfile.TemporaryDirectory() as temp:
         check(get('urlInput').value===extra,'edit prefilled');
         submit(edited);await waitFor(()=>!get('saveUrl').disabled);
         check(urls[1]===edited,'replace URL');
+        await waitFor(()=>get('urlList').lastChild.querySelector('.urlCheck').textContent.includes('Job 6855025 · ○ Not checked'));
         window.confirm=()=>true;
         get('urlList').lastChild.querySelector('button:last-child').click();
         await waitFor(()=>!get('saveUrl').disabled);

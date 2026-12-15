@@ -61,13 +61,17 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
         public["last_job_days"]=days
     public["live_discovery_filter"]=cfg["source"]["adapter"]=="direct_jobs"
     public["public_feed"]=cfg["source"]["adapter"]=="remotive"
-    from .remotive import SEARCH_API, SEARCH_FILTERS, search_urls
+    from .remotive import SEARCH_API, SEARCH_FILTERS, search_urls, search_query, job_id
     if (public["public_feed"] and cfg["source"]["api_url"]) or cfg["source"]["api_url"]==SEARCH_API:
         # Publish only the approved public website filters, never API settings.
         from urllib.parse import parse_qsl, urlencode, urlsplit
         filters=[(k,v) for k,v in parse_qsl(urlsplit(search_urls(cfg["source"]["search_url"])[0]).query)
                  if k in SEARCH_FILTERS]
-        public["browse_link"]="https://remotive.com/remote-jobs?"+urlencode(filters)
+        if cfg["source"]["api_url"]==SEARCH_API:
+            filters=[(key,values[0]) for key,values in search_query(search_urls(cfg["source"]["search_url"])[0]).items()]
+        first_url=search_urls(cfg["source"]["search_url"])[0]
+        path=urlsplit(first_url).path if job_id(first_url) else "/remote-jobs"
+        public["browse_link"]="https://remotive.com"+path+("?" + urlencode(filters) if filters and not job_id(first_url) else "")
     if public["default_dataset"] not in ("live","saved"):
         raise PublicationError("Invalid default dataset")
     if public["public_feed"]:
@@ -77,6 +81,11 @@ def publish(frontend=Path("frontend"), build=Path("build"), destination=Path("di
                 partial=bool(source["partial"]),source_failures=runtime["consecutive_failures"],
                 last_successful_scrape=iso(source["last_success"]) if source["last_success"] is not None else None,
                 interval_minutes=cfg["scraping"]["interval_minutes"])
+    if cfg["source"]["api_url"]==SEARCH_API:
+        from .search_status import public_checks
+        verified=public_checks(cfg["source"]["search_url"],runtime)
+        if verified:
+            status["search_checks"]=verified
     if cfg["source"]["api_url"]==SEARCH_API and not status["last_successful_scrape"]:
         status["awaiting_search"]=True
     progress=runtime.get("ingestion_progress",{}).get("live",{})
