@@ -12,7 +12,7 @@
     "eligibility_minutes": 30,
     "maximum_automatic_per_day": 9,
     "discovered_from": "2026-12-15",
-    "last_job_days": 5,
+    "last_job_days": 6,
     "run_on_initial_setup": true,
     "maximum_source_requests_per_run": 1
   },
